@@ -21,12 +21,13 @@ The rows below are a **format illustration**, not a published result — run the
 suite to get numbers for your machine and toolchain.
 
 ```
-  kernel               cc -O2     cc -O3       mach     vs O2     vs O3  chk
-  ----------------------------------------------------------------------------
+  kernel                cc -O2     cc -O3       mach     vs O2     vs O3    faster │ slower   chk
+  -------------------------------------------------------------------------------------------------
   array loops
-    f32_saxpy         9.23 us    9.35 us   98.32 us    10.65x    10.51x    =
-    u64_fnv1a       309.56 us  309.45 us  309.59 us     1.00x     1.00x    =
-    geomean                                             5.79x     5.84x
+    f32_saxpy          9.23 us    9.35 us   98.32 us    10.65x    10.51x           │███████▸    =
+    u64_fnv1a        309.56 us  309.45 us  309.59 us     1.00x     1.00x           │            =
+    copy_short        77.25 us   77.28 us   21.85 us     0.28x     0.28x   ▐███████│            =
+    geomean                                              1.44x     1.43x           │██
 ```
 
 - Times are **per kernel invocation** — one full pass over that kernel's inputs.
@@ -36,6 +37,14 @@ suite to get numbers for your machine and toolchain.
   `--filter`. `geomean (like)` covers only the rows that are the same statements
   on both sides. The `idioms` group is left out of it (see
   [Basis](#basis)).
+- The bar draws one ratio per row around the parity axis, left of it when Mach
+  is the faster side. It tracks `vs O3` where `-O3` is in the comparison, and
+  the only column there is otherwise, and the legend under the table says
+  which. The scale is logarithmic at four cells a doubling, so 0.5x and 2x are
+  the same length, a row within about 4% of parity draws nothing, and a ratio
+  past 4x ends in an arrow.
+- `standouts` repeats the three rows furthest from parity on each side, in
+  order of ratio. A table of six rows or fewer leaves it out.
 - `chk` compares the C and Mach checksums: `=` bit-identical, `~` within the
   tolerance that kernel declares, `!` a real disagreement (the run prints a
   warning, and the timings should not be trusted).
