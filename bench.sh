@@ -130,7 +130,13 @@ ASM_FLAG=
 [ "$WANT_ASM" -eq 1 ] && ASM_FLAG="--emit asm --emit exe"
 # the host target by name: out/ can also hold other targets' binaries from a
 # multi-target build, and those do not run here
-HOST=$($MACH info 2>/dev/null | awk '/^host:/ {print $2}')
+# the `host` record is the contract here (mach 7.3+), and records go to stderr
+HOST_REC=$($MACH info --report lines 2>&1) || { printf '%s\n' "$HOST_REC" >&2; exit 1; }
+host_field() {
+    printf '%s\n' "$HOST_REC" | awk -F'\t' -v k="$1" '
+        $1 == "host" { for (i = 2; i <= NF; i++) if (index($i, k "=") == 1) { print substr($i, length(k) + 2); exit } }'
+}
+HOST=$(host_field name)
 [ -n "$HOST" ] || { echo "bench.sh: '$MACH info' reported no host target" >&2; exit 1; }
 # shellcheck disable=SC2086
 $MACH build "$ROOT" --target "$HOST" --profile "$PROFILE" $ASM_FLAG
@@ -159,7 +165,7 @@ while [ "$rd" -le "$ROUNDS" ]; do
     rd=$((rd + 1))
 done
 
-MACH_VER=$($MACH info 2>/dev/null | head -1)
+MACH_VER="mach $(host_field mach)"
 CC_VER=$($CC --version 2>/dev/null | head -1)
 
 # shellcheck disable=SC2086
