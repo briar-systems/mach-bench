@@ -183,13 +183,34 @@ function rel(a, b) {
     if (a == 0 || b == 0) return 1
     return (a > b ? a - b : b - a) / (a > b ? a : b)
 }
+function rep(s, c,   o) { o = ""; while (c-- > 0) o = o s; return o }
+# a bar of 2 * BN + 1 cells around the parity axis, left of it when mach is the
+# faster side. log scale in half cells, BN / 2 cells a doubling, so 0.5x and 2x
+# are the same length, and a ratio past the last cell ends in an arrow. padded
+# by hand: awks disagree on whether a width counts bytes or characters
+function bar(ratio,   v, steps, over, full, half) {
+    v = log(ratio) / log(2)
+    steps = int((v < 0 ? -v : v) * BN + 0.5)
+    over = steps > 2 * BN
+    if (over) steps = 2 * BN
+    full = int(steps / 2); half = steps % 2
+    if (v < 0)
+        return rep(" ", BN - full - half) (over ? "◂" rep("█", full - 1) : (half ? "▐" : "") rep("█", full)) "│" rep(" ", BN)
+    return rep(" ", BN) "│" (over ? rep("█", full - 1) "▸" : rep("█", full) (half ? "▌" : "")) rep(" ", BN - full - half)
+}
+function geobar(sum, cnt,   s) {
+    if (!cnt) return ""
+    s = "   " bar(exp(sum / cnt))
+    sub(/ +$/, "", s)
+    return s
+}
 function subtotal(g,   i, s) {
     s = sprintf("  %-*s", w, "  geomean")
     for (i = 1; i <= nv; i++) s = s sprintf("%11s", "")
     s = s sprintf("%11s", "")
     for (i = 1; i <= nv; i++)
         s = s sprintf("%10s", ggn[g, vs[i]] ? sprintf("%.2fx", exp(ggsum[g, vs[i]] / ggn[g, vs[i]])) : "-")
-    print s
+    print s geobar(ggsum[g, ref], ggn[g, ref])
 }
 function label(v) {
     if (v == "O2") return "cc -O2"
@@ -200,6 +221,12 @@ function label(v) {
 }
 BEGIN {
     nv = split(variants, vs, " ")
+
+    # the bar tracks one C build: -O3 where it is in the comparison, the like
+    # for like optimizing baseline, else the only one there is
+    BN = 8
+    ref = vs[1]
+    for (i = 1; i <= nv; i++) if (vs[i] == "O3") ref = vs[i]
 
     # read every round of every C variant, then the mach rounds, keeping the
     # fastest observation per kernel. the first variant of round 1 fixes row
@@ -250,15 +277,18 @@ BEGIN {
     printf "\n  mach-bench  ·  %s  ·  %s  ·  %s\n", machver, ccver, host
     printf "  profile %s (simd=%s, relax=%s)  ·  best of %s rounds x %s reps  ·  C at baseline x86-64\n\n", profile, simd, relax, rounds, reps
 
-    w = 16
+    # the label column is as wide as its longest row, a kernel name under its indent
+    w = length("geomean (like)")
+    for (r = 1; r <= n; r++) if (length(order[r]) + 2 > w) w = length(order[r]) + 2
     line = sprintf("  %-*s", w, "kernel")
     for (i = 1; i <= nv; i++) line = line sprintf("%11s", label(vs[i]))
     line = line sprintf("%11s", "mach")
     for (i = 1; i <= nv; i++) line = line sprintf("%10s", "vs " vs[i])
+    line = line "   " rep(" ", BN - 7) "faster │ slower" rep(" ", BN - 7)
     line = line sprintf("%5s", "chk")
     print line
 
-    rulew = 2 + w + nv * 11 + 11 + nv * 10 + 5
+    rulew = 2 + w + nv * 11 + 11 + nv * 10 + 3 + 2 * BN + 1 + 5
     rule = ""
     for (i = 0; i < rulew; i++) rule = rule "-"
     print "  " rule
@@ -286,6 +316,8 @@ BEGIN {
             if (basis[k] == "like") { gsum[vs[i]] += log(ratio); gn[vs[i]]++ }
             ggsum[grp[k], vs[i]] += log(ratio); ggn[grp[k], vs[i]]++
         }
+        refratio = mt[k] / t[ref, k]
+        line = line "   " bar(refratio)
 
         # = bit-identical, ~ within the declared per-kernel tolerance, ! beyond
         worst = 0
@@ -297,6 +329,7 @@ BEGIN {
         if (mark == "!") bad++
         line = line sprintf("%5s", mark)
         print line
+        srow[shown] = line; sratio[shown] = refratio; sidx[shown] = shown
 
         # widest round-to-round spread seen on any binary for this kernel
         sp = mtmax[k] / mt[k]
@@ -315,9 +348,24 @@ BEGIN {
     line = line sprintf("%11s", "")
     for (i = 1; i <= nv; i++)
         line = line sprintf("%10s", gn[vs[i]] ? sprintf("%.2fx", exp(gsum[vs[i]] / gn[vs[i]])) : "-")
-    print line
+    print line geobar(gsum[ref], gn[ref])
+
+    # the rows furthest from parity either way, repeated in order of ratio. a
+    # table short enough to take in whole has no use for it
+    SN = 3
+    if (shown > 2 * SN) {
+        for (i = 2; i <= shown; i++) {
+            x = sidx[i]
+            for (j = i - 1; j >= 1 && sratio[sidx[j]] > sratio[x]; j--) sidx[j + 1] = sidx[j]
+            sidx[j + 1] = x
+        }
+        printf "\n  standouts (vs %s)\n", ref
+        for (i = 1; i <= SN; i++) print srow[sidx[i]]
+        for (i = shown - SN + 1; i <= shown; i++) print srow[sidx[i]]
+    }
 
     printf "\n  ratio = mach / C  ·  lower is better  ·  1.00x is parity\n"
+    printf "  bar: mach against %s  ·  log scale, %d cells a doubling  ·  an arrow runs past %dx\n", label(ref), BN / 2, 4
     printf "  chk: = bit-identical   ~ within kernel tolerance   ! disagreement\n"
     printf "  geomean (like) covers the rows that are the same statements on both sides, not the idiom rows\n"
     if (shown == 0) printf "\n  no kernels matched filter \"%s\"\n", filter
