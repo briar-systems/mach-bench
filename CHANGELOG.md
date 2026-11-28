@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-11-28
+
+### Changed
+- Requires Mach 7.3.0 or later. `mach.toml` declares `mach = "^7.3"` and
+  CI/CD pin `MACH_VERSION: 7.3.1`.
+
+### Fixed
+- `bench.sh` reads the host target and the compiler version from the `host`
+  record of `mach info --report lines`. It matched `host:` in the human page,
+  which Mach 7.2.0 reformatted without the colon, so every run stopped at
+  `reported no host target`.
+
 ## [0.4.0] - 2026-11-23
 
 ### Added
@@ -115,7 +127,8 @@ First release.
   binary it found first, so a tree holding an `--all-targets` build no longer
   runs a darwin binary on linux (#3).
 
-[Unreleased]: https://github.com/briar-systems/mach-bench/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/briar-systems/mach-bench/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/briar-systems/mach-bench/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/briar-systems/mach-bench/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/briar-systems/mach-bench/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/briar-systems/mach-bench/compare/v0.1.1...v0.2.0

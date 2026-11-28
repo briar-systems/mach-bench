@@ -1,6 +1,6 @@
 [project]
 id = "bench"
-version = "0.4.0"
+version = "0.4.1"
 mach = "^7.3"
 src = "src"
 work = "out/{target.name}/{profile.name}"
