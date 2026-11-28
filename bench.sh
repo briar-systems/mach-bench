@@ -250,7 +250,9 @@ BEGIN {
     printf "\n  mach-bench  ·  %s  ·  %s  ·  %s\n", machver, ccver, host
     printf "  profile %s (simd=%s, relax=%s)  ·  best of %s rounds x %s reps  ·  C at baseline x86-64\n\n", profile, simd, relax, rounds, reps
 
-    w = 16
+    # the label column is as wide as its longest row, a kernel name under its indent
+    w = length("geomean (like)")
+    for (r = 1; r <= n; r++) if (length(order[r]) + 2 > w) w = length(order[r]) + 2
     line = sprintf("  %-*s", w, "kernel")
     for (i = 1; i <= nv; i++) line = line sprintf("%11s", label(vs[i]))
     line = line sprintf("%11s", "mach")
