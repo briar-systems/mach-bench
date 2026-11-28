@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-11-28
+
+### Added
+- A diverging bar per table row, drawn around the parity axis and left of it
+  when Mach is the faster side. The scale is logarithmic at four cells a
+  doubling, a row near parity draws nothing, and a ratio past 4x ends in an
+  arrow. Group geomeans and `geomean (like)` carry the same bar. It tracks
+  `vs O3` where `-O3` is in the comparison and the only column otherwise
+  (#49).
+- A `standouts` footer repeating the three rows furthest from parity on each
+  side, in order of ratio, left out when six rows or fewer are shown (#49).
+
+### Fixed
+- Sized the table's label column from the longest kernel name. It was
+  hard-coded at 16 characters, so `branch_dispatch` sat one character to the
+  right of every other row (#48).
+
 ## [0.4.1] - 2026-11-28
 
 ### Changed
@@ -127,7 +144,8 @@ First release.
   binary it found first, so a tree holding an `--all-targets` build no longer
   runs a darwin binary on linux (#3).
 
-[Unreleased]: https://github.com/briar-systems/mach-bench/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/briar-systems/mach-bench/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/briar-systems/mach-bench/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/briar-systems/mach-bench/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/briar-systems/mach-bench/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/briar-systems/mach-bench/compare/v0.2.0...v0.3.0
