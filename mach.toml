@@ -10,6 +10,26 @@ arch = "x86_64"
 sys = "linux"
 abi = "sysv64"
 
+# the raised levels `./bench.sh --isa <level>` measures: a target of the host
+# whose `ext` names the level
+[target.linux-x86_64-v2]
+arch = "x86_64"
+sys = "linux"
+abi = "sysv64"
+ext = ["x86-64-v2"]
+
+[target.linux-x86_64-v3]
+arch = "x86_64"
+sys = "linux"
+abi = "sysv64"
+ext = ["x86-64-v3"]
+
+[target.linux-x86_64-v4]
+arch = "x86_64"
+sys = "linux"
+abi = "sysv64"
+ext = ["x86-64-v4"]
+
 [target.windows-x86_64]
 arch = "x86_64"
 sys = "windows"

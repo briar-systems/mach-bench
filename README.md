@@ -150,6 +150,14 @@ flag. Comparing against
 emit. `--native` adds that column anyway when you want the host-ISA ceiling, but
 it is not a like-for-like number.
 
+`--isa <level>` measures both compilers at one raised level instead, such as
+`x86-64-v3`: C at `-march=<level>`, and Mach at the target of the host the
+manifest declares for that level (`linux-x86_64-v3`, whose `ext` is
+`["x86-64-v3"]`). The table header names the level, so a raised table cannot be
+read as a baseline one. A level the manifest declares no target for is refused
+naming the table to add. `--isa` and `--native` are refused together, since
+`--isa` already raises both sides.
+
 **Same data.** Both sides generate their inputs with the same xorshift64\*
 sequence, in the same draw order, from the same seed, so the arrays are
 bit-identical. This is what makes the checksums comparable at all. Inputs added
@@ -209,7 +217,8 @@ informative.
 | `--reps <n>` | timed repetitions per kernel, within one binary (default 7) |
 | `--rounds <n>` | interleaved passes over every binary (default 3) |
 | `--filter <substr>` | only report kernels whose name contains `<substr>` |
-| `--native` | add a `cc -O3 -march=native` column (host ISA, not baseline) |
+| `--isa <level>` | build both sides at one level, C at `-march=<level>` and Mach at the host's declared target for it (`x86-64-v2`, `x86-64-v3`, `x86-64-v4`) |
+| `--native` | add a `cc -O3 -march=native` column (host ISA, not baseline), refused with `--isa` |
 | `--fast-math` | compare `cc -O3 -ffast-math` against the Mach `reassoc` profile, both permitting FP reassociation |
 | `--asm` | also emit assembly for both sides |
 | `--check` | correctness only: one rep and one round unless given, and exit 1 when a kernel's checksums disagree beyond its tolerance or a kernel is registered on one side only |
