@@ -83,11 +83,11 @@ fun k_u8_count() f64 {
 # the control case: a correct vectoriser must leave it scalar
 #[align(KERNEL_ALIGN)]
 fun k_u64_fnv1a() f64 {
-    var hash: u64 = 0xCBF29CE484222325; # FNV-1a 64-bit offset basis
+    var hash: u64 = 0xCBF29CE484222325;  # FNV-1a 64-bit offset basis
     var i:    i64 = 0;
     for (i < d.N_BYTES) {
         hash = hash ^ (d.u8_a[i]::u64);
-        hash = hash * 0x100000001B3; # FNV-1a 64-bit prime
+        hash = hash * 0x100000001B3;  # FNV-1a 64-bit prime
         i    = i + 1;
     }
     ret (hash % 1000000007)::f64;
