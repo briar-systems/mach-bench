@@ -22,8 +22,15 @@ set -eu
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 OUT="$ROOT/out"
-CC=${CC:-cc}
 MACH=${MACH:-mach}
+
+# the C compiler: $CC when set, else the first of cc, clang and gcc on PATH
+if [ -z "${CC:-}" ]; then
+    for c in cc clang gcc; do
+        if command -v "$c" >/dev/null 2>&1; then CC=$c; break; fi
+    done
+    [ -n "${CC:-}" ] || { echo "bench.sh: no C compiler found -- set CC or put cc, clang or gcc on PATH" >&2; exit 1; }
+fi
 
 PROFILE=
 REPS=
@@ -53,8 +60,8 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-# C variants are compiled at the baseline x86-64 ISA (SSE2) to match the
-# Mach target, which names no `isa` and so builds for the baseline --
+# C variants are compiled at the architecture's baseline ISA (SSE2 on x86-64) to
+# match the Mach target, which names no `isa` and so builds for the baseline --
 # comparing against -march=native would hand C an instruction set the Mach
 # build is not allowed to emit. --isa raises both sides to one level.
 #
@@ -141,11 +148,15 @@ host_field() {
 }
 HOST=$(host_field name)
 [ -n "$HOST" ] || { echo "bench.sh: '$MACH info' reported no host target" >&2; exit 1; }
+ARCH=$(host_field arch)
+# executables carry the host's suffix, on both sides
+EXE=
+[ "$(host_field sys)" = windows ] && EXE=.exe
 
 # the target built: the host's own, or under --isa the declared target named
 # for the host whose ext is exactly the level, so the manifest states what runs
 TARGET=$HOST
-LEVEL="baseline x86-64"
+LEVEL="baseline $(printf '%s' "$ARCH" | tr _ -)"
 if [ -n "$ISA" ]; then
     TARGET=$(awk -v host="$HOST" -v want="[\"$ISA\"]" '
         /^\[target\./ { name = $0; sub(/^\[target\./, "", name); sub(/\].*/, "", name); next }
@@ -169,7 +180,7 @@ for v in $VARIANTS; do
     $CC $CFLAGS_COMMON $(flags_for "$v") -c "$ROOT/c/kernels.c" -o "$OUT/c/kernels-$v.o"
     # shellcheck disable=SC2046
     $CC $CFLAGS_COMMON $(flags_for "$v") -c "$ROOT/c/bench.c" -o "$OUT/c/bench-$v.o"
-    $CC "$OUT/c/kernels-$v.o" "$OUT/c/bench-$v.o" -o "$OUT/c/bench-$v"
+    $CC "$OUT/c/kernels-$v.o" "$OUT/c/bench-$v.o" -o "$OUT/c/bench-$v$EXE"
 done
 
 # shellcheck disable=SC2086
@@ -182,7 +193,7 @@ if [ "$WANT_ASM" -eq 1 ]; then
     done
 fi
 
-MACH_BIN="$OUT/$TARGET/$PROFILE/bin/mach-bench"
+MACH_BIN="$OUT/$TARGET/$PROFILE/bin/mach-bench$EXE"
 [ -x "$MACH_BIN" ] || { echo "bench.sh: mach binary not found at $MACH_BIN" >&2; exit 1; }
 
 # interleave the binaries round-robin rather than running each to completion in
@@ -193,7 +204,7 @@ MACH_BIN="$OUT/$TARGET/$PROFILE/bin/mach-bench"
 rd=1
 while [ "$rd" -le "$ROUNDS" ]; do
     for v in $VARIANTS; do
-        "$OUT/c/bench-$v" "$REPS" > "$OUT/run/$v.$rd.tsv"
+        "$OUT/c/bench-$v$EXE" "$REPS" > "$OUT/run/$v.$rd.tsv"
     done
     "$MACH_BIN" "$REPS" > "$OUT/run/mach.$rd.tsv"
     rd=$((rd + 1))

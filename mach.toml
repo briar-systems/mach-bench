@@ -30,15 +30,42 @@ sys = "linux"
 abi = "sysv64"
 ext = ["x86-64-v4"]
 
+[target.linux-aarch64]
+arch = "aarch64"
+sys = "linux"
+abi = "aapcs64"
+
 [target.windows-x86_64]
 arch = "x86_64"
 sys = "windows"
 abi = "win64"
 
+[target.windows-x86_64-v3]
+arch = "x86_64"
+sys = "windows"
+abi = "win64"
+ext = ["x86-64-v3"]
+
+[target.windows-aarch64]
+arch = "aarch64"
+sys = "windows"
+abi = "aapcs64win"
+
 [target.darwin-x86_64]
 arch = "x86_64"
 sys = "darwin"
 abi = "sysv64"
+
+[target.darwin-x86_64-v3]
+arch = "x86_64"
+sys = "darwin"
+abi = "sysv64"
+ext = ["x86-64-v3"]
+
+[target.darwin-aarch64]
+arch = "aarch64"
+sys = "darwin"
+abi = "darwinpcs"
 
 [artifact.mach-bench]
 kind = "bin"
