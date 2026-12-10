@@ -7,6 +7,9 @@ on:
       runners:
         description: runners to test on, as a JSON array, e.g. ["macos-15", "windows-latest"]
         type: string
+      bench:
+        description: runners to benchmark on, as a JSON array, or "primary" for every primary target; empty runs no benchmark
+        type: string
   workflow_call:
     inputs:
       runners:
@@ -58,6 +61,102 @@ jobs:
       - if: strategy.job-index == 0
         run: mach fmt --check .
       - run: mach test . --all -p "$PROFILE"
+
+  # bench.sh on hosted runners, dispatched by hand. shared runners are noisy, so
+  # the ratios are the result, not the absolute times
+  bench:
+    if: github.event_name == 'workflow_dispatch' && inputs.bench != ''
+    name: bench (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(inputs.bench == 'primary' && '["ubuntu-latest", "ubuntu-24.04-arm", "macos-15", "windows-latest", "windows-11-arm"]' || inputs.bench || '[]') }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+      - name: install mach
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          export MACH_VERSION="$(awk -F'"' '/^\[/{p=($0=="[project]")} p&&/^mach[ \t]*=/{print $2; exit}' mach.toml)"
+          [ -n "$MACH_VERSION" ] || { echo "::error::mach.toml has no [project].mach range"; exit 1; }
+          export MACH_INSTALL_DIR="$RUNNER_TEMP/mach"
+          url="https://raw.githubusercontent.com/briar-systems/mach/main/dist"
+          if [ "$RUNNER_OS" = Windows ]; then
+            pwsh -NoProfile -Command "irm $url/install.ps1 | iex"
+          else
+            curl -fsSL "$url/install.sh" | sh
+          fi
+          echo "$MACH_INSTALL_DIR" >> "$GITHUB_PATH"
+      - run: mach dep pull .
+      - name: bench
+        env:
+          RUNNER_LABEL: ${{ matrix.runner }}
+        run: |
+          # clang everywhere, and gcc where it is the platform compiler. named
+          # rather than probed, since macOS's gcc is apple clang
+          compilers=clang
+          [ "$RUNNER_OS" = Linux ] && compilers="gcc clang"
+          levels=baseline
+          [ "$RUNNER_ARCH" = X64 ] && levels="baseline x86-64-v3"
+
+          case $RUNNER_OS in
+            Linux)   cpu=$(awk -F': ' '/^model name/ {print $2; exit}' /proc/cpuinfo)
+                     [ -n "$cpu" ] || cpu=$(lscpu | awk -F': *' '/^Model name/ {print $2; exit}') ;;
+            macOS)   cpu=$(sysctl -n machdep.cpu.brand_string) ;;
+            Windows) cpu=$(pwsh -NoProfile -Command '(Get-CimInstance Win32_Processor | Select-Object -First 1).Name') ;;
+          esac
+
+          mkdir -p bench-out
+          {
+            echo "# bench on $RUNNER_LABEL"
+            echo
+            echo "- runner: \`$RUNNER_LABEL\` ($ImageOS ${ImageVersion:-}, $RUNNER_ARCH)"
+            echo "- cpu: $cpu"
+            echo "- mach: \`$(mach --version)\`, host isa \`$(mach info --report lines 2>&1 | awk -F'\t' '$1 == "host" { for (i = 2; i <= NF; i++) if (index($i, "isa=") == 1) print substr($i, 5) }')\`"
+            for cc in $compilers; do
+              echo "- $cc: \`$($cc --version | head -1)\`, target \`$($cc -dumpmachine)\`"
+            done
+            echo
+            echo "> shared runners are noisy: the ratios matter, the absolute times do not"
+            echo
+          } > bench-out/summary.md
+
+          failed=
+          for cc in $compilers; do
+            for level in $levels; do
+              name="$cc-$level"
+              isa=
+              [ "$level" = baseline ] || isa="--isa $level"
+              # --check with the full schedule: a real timing run that fails on a checksum disagreement
+              rc=0
+              CC=$cc ./bench.sh --check --reps 7 --rounds 3 $isa > "bench-out/$name.txt" 2>&1 || rc=$?
+              cat "bench-out/$name.txt"
+              [ "$rc" -eq 0 ] || failed="$failed $name"
+              {
+                echo "## $name$([ "$rc" -eq 0 ] || echo " (failed, exit $rc)")"
+                echo
+                echo '```'
+                cat "bench-out/$name.txt"
+                echo '```'
+                echo
+              } >> bench-out/summary.md
+            done
+          done
+
+          [ -z "$failed" ] || { echo "::error::bench failed for$failed"; exit 1; }
+      - if: always()
+        run: '[ ! -f bench-out/summary.md ] || cat bench-out/summary.md >> "$GITHUB_STEP_SUMMARY"'
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: bench-${{ matrix.runner }}
+          path: bench-out/
+          if-no-files-found: ignore
 
   gate:
     if: always()

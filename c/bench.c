@@ -10,9 +10,20 @@
 //
 // the Mach harness in src/harness.mach emits the identical format.
 
-// clock_gettime/CLOCK_MONOTONIC are POSIX, not ISO C; declare the level we need
-// here so the build line stays a plain -std=c11
+// the monotonic clock is not ISO C. on posix hosts clock_gettime needs the
+// level declared here, so the build line stays a plain -std=c11. windows has
+// QueryPerformanceCounter, the clock std reads on the Mach side
+#if defined(_WIN32)
+#define WIN32_LEAN_AND_MEAN
+#include <fcntl.h>
+#include <io.h>
+#include <windows.h>
+#elif defined(__APPLE__)
+// darwin declares clock_gettime only at its full level, which a posix level lowers
+#define _DARWIN_C_SOURCE
+#else
 #define _POSIX_C_SOURCE 200809L
+#endif
 
 #include "bench.h"
 
@@ -26,11 +37,23 @@
 // keeps the optimiser from discarding kernel results it can prove unused
 static volatile double sink;
 
+#if defined(_WIN32)
+static long long now_ns(void) {
+    static LARGE_INTEGER freq;
+    LARGE_INTEGER count;
+    if (freq.QuadPart == 0) QueryPerformanceFrequency(&freq);
+    QueryPerformanceCounter(&count);
+    long long sec = count.QuadPart / freq.QuadPart;
+    long long rem = count.QuadPart % freq.QuadPart;
+    return sec * 1000000000LL + rem * 1000000000LL / freq.QuadPart;
+}
+#else
 static long long now_ns(void) {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (long long)ts.tv_sec * 1000000000LL + (long long)ts.tv_nsec;
 }
+#endif
 
 static long long time_kernel(kernel_fn fn, int iters, double *checksum) {
     double acc = 0.0;
@@ -56,6 +79,11 @@ int main(int argc, char **argv) {
         int n = atoi(argv[1]);
         if (n >= 1) reps = n;
     }
+
+#if defined(_WIN32)
+    // the output is lf-terminated records, not text for the console to translate
+    _setmode(_fileno(stdout), _O_BINARY);
+#endif
 
     bench_data_init();
 
