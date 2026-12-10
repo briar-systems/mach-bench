@@ -6,7 +6,11 @@
 #   --reps <n>        timed repetitions per kernel, within one binary (default: 7)
 #   --rounds <n>      interleaved passes over every binary (default: 3)
 #   --filter <substr> only report kernels whose name contains <substr>
-#   --native          add a `cc -O3 -march=native` column (host ISA, not baseline)
+#   --isa <level>     build both sides at one instruction-set level, as
+#                     x86-64-v3: C at `-march=<level>`, Mach at the declared
+#                     target of the host whose `ext` names the level
+#   --native          add a `cc -O3 -march=native` column (host ISA, not baseline);
+#                     refused with --isa, which already raises both sides
 #   --fast-math       compare with FP reassociation on both sides: C at
 #                     `-O3 -ffast-math` against the mach `reassoc` profile
 #   --asm             also emit assembly for both sides, for inspecting codegen
@@ -25,6 +29,7 @@ PROFILE=
 REPS=
 ROUNDS=
 FILTER=
+ISA=
 WANT_NATIVE=0
 WANT_FAST=0
 WANT_ASM=0
@@ -38,6 +43,7 @@ while [ $# -gt 0 ]; do
         --reps)    REPS=$2; shift 2 ;;
         --rounds)  ROUNDS=$2; shift 2 ;;
         --filter)  FILTER=$2; shift 2 ;;
+        --isa)     ISA=$2; shift 2 ;;
         --native)  WANT_NATIVE=1; shift ;;
         --fast-math) WANT_FAST=1; shift ;;
         --asm)     WANT_ASM=1; shift ;;
@@ -50,12 +56,19 @@ done
 # C variants are compiled at the baseline x86-64 ISA (SSE2) to match the
 # Mach target, which names no `isa` and so builds for the baseline --
 # comparing against -march=native would hand C an instruction set the Mach
-# build is not allowed to emit.
+# build is not allowed to emit. --isa raises both sides to one level.
 #
 # every function starts on a 64-byte boundary, as every kernel function does on
 # the Mach side, so where a kernel lands does not depend on the code linked
 # ahead of it.
 CFLAGS_COMMON="-std=c11 -Wall -Wextra -falign-functions=64"
+if [ -n "$ISA" ]; then
+    if [ "$WANT_NATIVE" -eq 1 ]; then
+        echo "bench.sh: --isa and --native are two different questions; --isa already raises both sides" >&2
+        exit 2
+    fi
+    CFLAGS_COMMON="$CFLAGS_COMMON -march=$ISA"
+fi
 VARIANTS="O2 O3"
 flags_for() {
     case $1 in
@@ -116,16 +129,6 @@ SIMD=$(profile_key simd)
 RELAX=$(profile_key relax | tr -d '[]" ')
 [ -n "$RELAX" ] || RELAX="none"
 
-for v in $VARIANTS; do
-    # kernels and harness stay separate translation units, and no LTO, so the
-    # timing loop cannot inline through a kernel or hoist it out of the loop
-    # shellcheck disable=SC2046
-    $CC $CFLAGS_COMMON $(flags_for "$v") -c "$ROOT/c/kernels.c" -o "$OUT/c/kernels-$v.o"
-    # shellcheck disable=SC2046
-    $CC $CFLAGS_COMMON $(flags_for "$v") -c "$ROOT/c/bench.c" -o "$OUT/c/bench-$v.o"
-    $CC "$OUT/c/kernels-$v.o" "$OUT/c/bench-$v.o" -o "$OUT/c/bench-$v"
-done
-
 ASM_FLAG=
 [ "$WANT_ASM" -eq 1 ] && ASM_FLAG="--emit asm --emit exe"
 # the host target by name: out/ can also hold other targets' binaries from a
@@ -138,8 +141,39 @@ host_field() {
 }
 HOST=$(host_field name)
 [ -n "$HOST" ] || { echo "bench.sh: '$MACH info' reported no host target" >&2; exit 1; }
+
+# the target built: the host's own, or under --isa the declared target named
+# for the host whose ext is exactly the level, so the manifest states what runs
+TARGET=$HOST
+LEVEL="baseline x86-64"
+if [ -n "$ISA" ]; then
+    TARGET=$(awk -v host="$HOST" -v want="[\"$ISA\"]" '
+        /^\[target\./ { name = $0; sub(/^\[target\./, "", name); sub(/\].*/, "", name); next }
+        /^\[/          { name = ""; next }
+        name != "" && $1 == "ext" {
+            v = $0; sub(/^[^=]*=[ \t]*/, "", v); gsub(/[ \t]/, "", v)
+            if (v == want && index(name, host "-") == 1) { print name; exit }
+        }
+    ' "$ROOT/mach.toml")
+    if [ -z "$TARGET" ]; then
+        echo "bench.sh: mach.toml declares no target of $HOST with ext = [\"$ISA\"]; add a [target.$HOST-<suffix>] for it" >&2
+        exit 2
+    fi
+    LEVEL=$ISA
+fi
+
+for v in $VARIANTS; do
+    # kernels and harness stay separate translation units, and no LTO, so the
+    # timing loop cannot inline through a kernel or hoist it out of the loop
+    # shellcheck disable=SC2046
+    $CC $CFLAGS_COMMON $(flags_for "$v") -c "$ROOT/c/kernels.c" -o "$OUT/c/kernels-$v.o"
+    # shellcheck disable=SC2046
+    $CC $CFLAGS_COMMON $(flags_for "$v") -c "$ROOT/c/bench.c" -o "$OUT/c/bench-$v.o"
+    $CC "$OUT/c/kernels-$v.o" "$OUT/c/bench-$v.o" -o "$OUT/c/bench-$v"
+done
+
 # shellcheck disable=SC2086
-$MACH build "$ROOT" --target "$HOST" --profile "$PROFILE" $ASM_FLAG
+$MACH build "$ROOT" --target "$TARGET" --profile "$PROFILE" $ASM_FLAG
 
 if [ "$WANT_ASM" -eq 1 ]; then
     for v in $VARIANTS; do
@@ -148,7 +182,7 @@ if [ "$WANT_ASM" -eq 1 ]; then
     done
 fi
 
-MACH_BIN="$OUT/$HOST/$PROFILE/bin/mach-bench"
+MACH_BIN="$OUT/$TARGET/$PROFILE/bin/mach-bench"
 [ -x "$MACH_BIN" ] || { echo "bench.sh: mach binary not found at $MACH_BIN" >&2; exit 1; }
 
 # interleave the binaries round-robin rather than running each to completion in
@@ -172,7 +206,7 @@ CC_VER=$($CC --version 2>/dev/null | head -1)
 awk -v variants="$VARIANTS" -v outdir="$OUT/run" -v filter="$FILTER" \
     -v rounds="$ROUNDS" -v machver="$MACH_VER" -v ccver="$CC_VER" -v host="$HOST" \
     -v profile="$PROFILE" -v simd="$SIMD" -v relax="$RELAX" -v reps="$REPS" \
-    -v check="$WANT_CHECK" '
+    -v check="$WANT_CHECK" -v level="$LEVEL" '
 function human(ns,   u) {
     if (ns < 1000)    { return sprintf("%.1f ns", ns) }
     if (ns < 1000000) { return sprintf("%.2f us", ns / 1000) }
@@ -275,7 +309,7 @@ BEGIN {
     }
 
     printf "\n  mach-bench  ·  %s  ·  %s  ·  %s\n", machver, ccver, host
-    printf "  profile %s (simd=%s, relax=%s)  ·  best of %s rounds x %s reps  ·  C at baseline x86-64\n\n", profile, simd, relax, rounds, reps
+    printf "  profile %s (simd=%s, relax=%s)  ·  best of %s rounds x %s reps  ·  both at %s\n\n", profile, simd, relax, rounds, reps, level
 
     # the label column is as wide as its longest row, a kernel name under its indent
     w = length("geomean (like)")
