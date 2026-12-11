@@ -1,7 +1,7 @@
 [project]
 id = "bench"
-version = "0.5.0"
-mach = "^7.3"
+version = "0.5.1"
+mach = "^8"
 src = "src"
 work = "out/{target.name}/{profile.name}"
 
@@ -96,4 +96,5 @@ relax = ["float-reassoc"]
 
 [dep.std]
 git = "https://github.com/briar-systems/mach-std"
-version = "^10.0"
+version = "^10.9.0"
+pin = "2f7223e7c4b5ad71385fc4a26095371c84450762"

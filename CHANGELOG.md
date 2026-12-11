@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-11
+
+### Changed
+- Builds with mach `^8` and std `^10.9.0`, and dependencies are pinned in
+  `mach.toml`, with `dep/` no longer tracked (mach#5311).
+
+### Fixed
+- `--asm` reads mach's listing at `asm/mach-bench/bench/kernels.masc`, where
+  mach 8 writes each artifact's views as a subtree of their own (#60).
+
 ## [0.5.0] - 2026-11-28
 
 ### Added
