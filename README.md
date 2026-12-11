@@ -232,7 +232,7 @@ result. Mach float arithmetic is exact unless a profile relaxes it, so the
 against `cc -O3 -ffast-math` in place of the usual columns.
 
 `--asm` writes C assembly to `out/c/kernels-<variant>.s` and Mach assembly to
-`out/<target>/<profile>/asm/bench/kernels.s`. The two are different dialects, so
+`out/<target>/<profile>/asm/mach-bench/bench/kernels.masc`. The two are different dialects, so
 they are for eyeballing whether vector instructions appear, not for
 instruction-by-instruction diffing.
 

@@ -424,9 +424,9 @@ BEGIN {
 }' </dev/null
 
 if [ "$WANT_ASM" -eq 1 ]; then
-    MACH_ASM=$(CDPATH= cd -- "$(dirname -- "$MACH_BIN")/../asm/bench" && pwd)
+    MACH_ASM=$(CDPATH= cd -- "$(dirname -- "$MACH_BIN")/../asm/mach-bench/bench" && pwd)
     echo "  assembly:"
     echo "    C     $OUT/c/kernels-<variant>.s"
-    echo "    mach  $MACH_ASM/kernels.s"
+    echo "    mach  $MACH_ASM/kernels.masc"
     echo ""
 fi
