@@ -731,7 +731,7 @@ fun k_vec_saxpy() f64 {
 def Compare: fun(*i32, *i32) i32;
 
 # the comparator as ordinary mach code: named where a `Compare` is expected, it is reached through its entry of the
-# platform's convention, `cmp_mach$platform`
+# platform's convention, `cmp_mach$platform`, where the target places the signature differently under the two
 fun cmp_mach(a: *i32, b: *i32) i32 {
     if (@a < @b) { ret -1; }
     if (@a > @b) { ret 1; }
@@ -759,8 +759,8 @@ fun consume(cmp: Compare, a: *i32, n: i64) i64 {
     ret acc;
 }
 
-# a mach comparator handed to a consumer of the platform's convention, through its entry. c/kernels.c calls the
-# same comparator through a function pointer
+# a mach comparator handed to a consumer of the platform's convention. c/kernels.c calls the same comparator through
+# a function pointer
 #[align(KERNEL_ALIGN)]
 fun k_cb_crossed() f64 {
     ret consume(cmp_mach, ?d.i32_a[0], d.N_SMALL)::f64;
