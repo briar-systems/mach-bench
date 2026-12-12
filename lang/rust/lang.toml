@@ -16,6 +16,9 @@ version = ["{compiler}", "--version"]
 # rustc directly, with cargo's release profile written out: opt-level 3,
 # sixteen codegen units, no debug info, no LTO. the kernels are a crate of
 # their own, so the timing loop in main.rs cannot inline through one.
+# debug assertions and overflow checks stay off, as rustc leaves them above
+# opt-level 0. the workloads allocate from the default global allocator, the
+# platform's malloc, as a rust program does unless it opts into another.
 # the workloads are safe, idiomatic Rust over std with bounds checks on. the
 # codegen kernels mirror the C statements through raw pointers, so they make no
 # bounds checks, which is the closest Rust comes to the same statements with

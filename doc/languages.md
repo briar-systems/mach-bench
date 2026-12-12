@@ -60,6 +60,22 @@ ReleaseFast would run faster than these rows show. The codegen kernels turn
 safety off with `@setRuntimeSafety(false)`, so the codegen tier compares like
 with like.
 
+**Allocators.** Each workload allocates from the general-purpose allocator a
+release program in its language uses, and never from a debugging or
+instrumented default.
+
+| language | allocator | why |
+| --- | --- | --- |
+| C | `malloc` | the platform's allocator |
+| mach | one `std.allocator.heap`, made before the first kernel | std's general-purpose heap |
+| Rust | the default global allocator (`System`, the platform's `malloc`) | what a Rust program gets unless it opts into another |
+| Zig | `std.heap.smp_allocator` | std's release allocator. In ReleaseSafe, the allocator `main` is handed is the leak-checking `SafeAllocator`, a debugging aid that release code replaces |
+| Go | the runtime's allocator and collector, at the default `GOGC` | Go has no other. The harness runs `runtime.GC()` before each timed repetition and never disables collection |
+
+No peer builds with any other instrumentation either: no race detector or
+coverage in Go, and no debug assertions or overflow checks in Rust, which
+rustc leaves off above `opt-level=0`.
+
 **Placement.** C and mach start every codegen function on a 64-byte boundary,
 and Zig does the same with `align(64)`. Stable Rust and Go have no way to align
 a function, so their codegen rows carry whatever placement the toolchain gives

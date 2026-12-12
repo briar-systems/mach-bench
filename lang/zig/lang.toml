@@ -4,8 +4,9 @@
 # which keeps the language's safety checks on, as the workload tier's contract
 # asks. the codegen kernels turn them off with @setRuntimeSafety(false), zig's
 # own unchecked spelling, so that tier is the same statements with checks off.
-# the workloads allocate from the general-purpose allocator main is handed,
-# which in ReleaseSafe is std's safety-checking allocator.
+# the workloads allocate from std.heap.smp_allocator, std's general-purpose
+# allocator for release builds. the allocator main is handed in ReleaseSafe is
+# the leak-checking SafeAllocator, a debugging aid a release program replaces.
 
 [lang]
 title = "Zig"

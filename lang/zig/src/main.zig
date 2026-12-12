@@ -59,7 +59,6 @@ fn time_kernel(io: Io, k: *const Kernel, checksum: *f64) i64 {
 
 pub fn main(init: std.process.Init) !void {
     const io = init.io;
-    common.gpa = init.gpa;
 
     var reps: u32 = 7;
     const args = try init.minimal.args.toSlice(init.arena.allocator());
