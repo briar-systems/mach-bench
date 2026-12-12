@@ -66,3 +66,8 @@ pin = "e5eb16f20c81782249bb0e8567a07d3d31a3b069"
 git = "https://github.com/briar-systems/mach-toml"
 version = "^0.1.2"
 pin = "72add30933391e6b4392577661c3c698781e8e21"
+
+[dep.math]
+git = "https://github.com/briar-systems/mach-math"
+version = "^0.1.2"
+pin = "61815730c31752e7ffc3b08d1c407334ab3c8d4c"

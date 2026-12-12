@@ -7,8 +7,8 @@
 # declares kernels absent is averaged over fewer, and every geomean carries
 # its count so that is never hidden.
 
+use math.scalar;
 use std.collections.vector.Vector;
-use std.math.float;
 use std.types.bool.bool;
 use std.types.bool.false;
 use std.types.bool.true;
@@ -208,12 +208,12 @@ pub fun rel(x: f64, y: f64) f64 {
 
 # the natural logarithm, for geometric means and log-scale bars
 pub fun ln(x: f64) f64 {
-    ret float.ln_f64(x);
+    ret scalar.ln_f64(x);
 }
 
 # e to the x
 pub fun exp(x: f64) f64 {
-    ret float.exp_f64(x);
+    ret scalar.exp_f64(x);
 }
 
 # a running geometric mean
