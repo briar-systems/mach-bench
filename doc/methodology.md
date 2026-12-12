@@ -62,9 +62,11 @@ numbers from such a run as unusable and re-run idle.
 instructions have measured a third apart at different starts inside one 64-byte
 line. All kernels share one binary per side, so without care a kernel's time
 would depend on whatever is linked ahead of it. Every codegen kernel function,
-and every function one calls, therefore starts on a 64-byte boundary on both
-sides (`#[align(64)]` in `lang/mach/src/kernels.mach`, `-falign-functions=64`
-for C), and adding or changing one kernel does not move another's code. The
+and every function one calls, therefore starts on a 64-byte boundary where
+the language can say so (`#[align(64)]` in `lang/mach/src/kernels.mach`,
+`-falign-functions=64` for C, `align(64)` in Zig), and adding or changing one
+kernel does not move another's code. Stable Rust and Go cannot align a
+function, so their codegen rows carry the toolchain's own placement. The
 workloads are built as ordinary programs, with no alignment asked for: a
 workload is many functions, and how a compiler lays them out is part of what it
 measures.

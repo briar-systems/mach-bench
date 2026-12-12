@@ -29,6 +29,12 @@ concurrency:
 
 env:
   PROFILE: ${{ inputs.profile || 'debug' }}
+  # the peer toolchains every runner measures, pinned so a release names exactly
+  # what it ran. the suite names every lang/ directory with --lang, so a missing
+  # compiler fails the run rather than leaving its language out
+  RUST_VERSION: 1.96.0
+  GO_VERSION: 1.27.4
+  ZIG_VERSION: 0.17.1
 
 jobs:
   # every runner builds every artifact for every target and tests the ones it can run
@@ -59,12 +65,54 @@ jobs:
             curl -fsSL "$url/install.sh" | sh
           fi
           echo "$MACH_INSTALL_DIR" >> "$GITHUB_PATH"
+      - uses: actions/setup-go@v6
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+      - name: install rust and zig
+        run: |
+          if ! command -v rustup > /dev/null; then
+            if [ "$RUNNER_OS" = Windows ]; then
+              host=x86_64-pc-windows-msvc
+              [ "$RUNNER_ARCH" = ARM64 ] && host=aarch64-pc-windows-msvc
+              curl -fsSLo "$RUNNER_TEMP/rustup-init.exe" "https://static.rust-lang.org/rustup/dist/$host/rustup-init.exe"
+              "$RUNNER_TEMP/rustup-init.exe" -y --profile minimal --default-toolchain none
+            else
+              curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+            fi
+            export PATH="$HOME/.cargo/bin:$PATH"
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          fi
+          rustup toolchain install "$RUST_VERSION" --profile minimal
+          echo "RUSTUP_TOOLCHAIN=$RUST_VERSION" >> "$GITHUB_ENV"
+
+          case "$RUNNER_OS-$RUNNER_ARCH" in
+            Linux-X64)     zig=x86_64-linux ;;
+            Linux-ARM64)   zig=aarch64-linux ;;
+            macOS-X64)     zig=x86_64-macos ;;
+            macOS-ARM64)   zig=aarch64-macos ;;
+            Windows-X64)   zig=x86_64-windows ;;
+            Windows-ARM64) zig=aarch64-windows ;;
+            *) echo "::error::no zig release for $RUNNER_OS-$RUNNER_ARCH"; exit 1 ;;
+          esac
+          name="zig-$zig-$ZIG_VERSION"
+          url="https://ziglang.org/download/$ZIG_VERSION/$name"
+          if [ "$RUNNER_OS" = Windows ]; then
+            curl -fsSLo "$RUNNER_TEMP/$name.zip" "$url.zip"
+            pwsh -NoProfile -Command "Expand-Archive -Path '$RUNNER_TEMP/$name.zip' -DestinationPath '$RUNNER_TEMP'"
+          else
+            curl -fsSL "$url.tar.xz" | tar -xJ -C "$RUNNER_TEMP"
+          fi
+          echo "$RUNNER_TEMP/$name" >> "$GITHUB_PATH"
       - run: mach dep pull . && mach dep pull lang/mach
       - if: strategy.job-index == 0
         run: mach fmt --check . && mach fmt --check lang/mach
       - run: mach test . --all -p "$PROFILE" && mach test lang/mach --all -p "$PROFILE"
       # the suite's own gate: every language builds, and every checksum agrees
-      - run: mach build . -p "$PROFILE" && mach run . -p "$PROFILE" -- --check
+      - run: |
+          langs=()
+          for d in lang/*/; do langs+=(--lang "$(basename "$d")"); done
+          mach build . -p "$PROFILE" && mach run . -p "$PROFILE" -- --check "${langs[@]}"
 
   # the suite on hosted runners, dispatched by hand or called by a release.
   # shared runners are noisy, so the ratios are the result, not the absolute times
@@ -96,6 +144,45 @@ jobs:
             curl -fsSL "$url/install.sh" | sh
           fi
           echo "$MACH_INSTALL_DIR" >> "$GITHUB_PATH"
+      - uses: actions/setup-go@v6
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+      - name: install rust and zig
+        run: |
+          if ! command -v rustup > /dev/null; then
+            if [ "$RUNNER_OS" = Windows ]; then
+              host=x86_64-pc-windows-msvc
+              [ "$RUNNER_ARCH" = ARM64 ] && host=aarch64-pc-windows-msvc
+              curl -fsSLo "$RUNNER_TEMP/rustup-init.exe" "https://static.rust-lang.org/rustup/dist/$host/rustup-init.exe"
+              "$RUNNER_TEMP/rustup-init.exe" -y --profile minimal --default-toolchain none
+            else
+              curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+            fi
+            export PATH="$HOME/.cargo/bin:$PATH"
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          fi
+          rustup toolchain install "$RUST_VERSION" --profile minimal
+          echo "RUSTUP_TOOLCHAIN=$RUST_VERSION" >> "$GITHUB_ENV"
+
+          case "$RUNNER_OS-$RUNNER_ARCH" in
+            Linux-X64)     zig=x86_64-linux ;;
+            Linux-ARM64)   zig=aarch64-linux ;;
+            macOS-X64)     zig=x86_64-macos ;;
+            macOS-ARM64)   zig=aarch64-macos ;;
+            Windows-X64)   zig=x86_64-windows ;;
+            Windows-ARM64) zig=aarch64-windows ;;
+            *) echo "::error::no zig release for $RUNNER_OS-$RUNNER_ARCH"; exit 1 ;;
+          esac
+          name="zig-$zig-$ZIG_VERSION"
+          url="https://ziglang.org/download/$ZIG_VERSION/$name"
+          if [ "$RUNNER_OS" = Windows ]; then
+            curl -fsSLo "$RUNNER_TEMP/$name.zip" "$url.zip"
+            pwsh -NoProfile -Command "Expand-Archive -Path '$RUNNER_TEMP/$name.zip' -DestinationPath '$RUNNER_TEMP'"
+          else
+            curl -fsSL "$url.tar.xz" | tar -xJ -C "$RUNNER_TEMP"
+          fi
+          echo "$RUNNER_TEMP/$name" >> "$GITHUB_PATH"
       - run: mach dep pull . && mach dep pull lang/mach && mach build . -p release
       - name: bench
         env:
@@ -115,6 +202,9 @@ jobs:
             Windows) cpu=$(pwsh -NoProfile -Command '(Get-CimInstance Win32_Processor | Select-Object -First 1).Name') ;;
           esac
 
+          langs=()
+          for d in lang/*/; do langs+=(--lang "$(basename "$d")"); done
+
           mkdir -p bench-out
           failed=
           for cc in $compilers; do
@@ -124,7 +214,7 @@ jobs:
               [ "$level" = baseline ] || isa="--isa $level"
               # --check with the full schedule: a real timing run that fails on a checksum disagreement
               rc=0
-              CC=$cc mach run . -p release -- --check --reps 7 --rounds 3 $isa --host "$RUNNER_LABEL" --cpu "$cpu" --report json > "bench-out/$name.json" || rc=$?
+              CC=$cc mach run . -p release -- --check "${langs[@]}" --reps 7 --rounds 3 $isa --host "$RUNNER_LABEL" --cpu "$cpu" --report json > "bench-out/$name.json" || rc=$?
               [ "$rc" -eq 0 ] || failed="$failed $name"
               # a run that could not be made prints nothing; a checksum failure still prints its records
               [ -s "bench-out/$name.json" ] || rm -f "bench-out/$name.json"

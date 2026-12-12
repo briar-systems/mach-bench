@@ -51,8 +51,12 @@ ratio was read. No workload is tuned or dropped for its number.
 | `ray_trace` | a Whitted-style tracer at 160x120: five spheres, hard shadows, two mirror bounces | `sqrt` | `float.sqrt_f64` |
 | `matrix_lu` | a 96x96 product made symmetric, LU with partial pivoting, a solve. Every matrix allocated per call | `calloc`, `fabs` | `A.zallocate`, `float.abs_f64` |
 
-Each workload is one file per language: `lang/c/work/<name>.c` and
-`lang/mach/src/work/<name>.mach`. A file holds an `init`, which builds the
+Each workload is one file per language: `lang/c/work/<name>.c`,
+`lang/mach/src/work/<name>.mach`, `lang/rust/src/work/<name>.rs`,
+`lang/zig/src/work/<name>.zig` and `lang/go/work/<name>.go`. The peers use
+their own std the same way: Rust `Vec`, `HashMap` and `sort_by`, Zig
+`ArrayList`, its hash maps and `std.sort`, Go slices, `map` and
+`slices.SortFunc`. A file holds an `init`, which builds the
 input from the workload's own seed before anything is timed, and the run,
 which does the whole job and frees what it made.
 
@@ -205,6 +209,12 @@ one repetition lands in the low milliseconds.
 3. Seed its input from a constant of its own, never the codegen sequence.
 4. Keep the checksum exact: fold integers and hashes, and keep floating point
    to `+ - * /` and `sqrt`, with a `tol` of `1e-9` for contraction.
+
+A kernel of either tier is then ported to every peer under `lang/rust/`,
+`lang/zig/` and `lang/go/`, under the same name with the same `iters`, `tol`,
+`group` and `tier`. A codegen kernel a peer cannot write as the same
+statements goes in its `absent` list instead
+([languages.md](languages.md#the-languages)).
 
 Then run `mach run . -- --check --filter <name>` and confirm `chk` is `=`, and
 `--variant mach.debug` once, which turns on mach's run-time index checks.

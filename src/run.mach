@@ -89,7 +89,10 @@ fun line(v: *Variant, l: str, seen: *Vector[Seen]) {
     val name:  str = t.at[str](?parts, 0)[0];
     val iters: i64 = integer(v, t.at[str](?parts, 2)[0]);
     if (iters < 1) { t.die(t.f("{} {} reports {} iterations for {}", v.lang.name, v.id, iters, name)); }
-    val per: f64   = integer(v, t.at[str](?parts, 1)[0])::f64 / iters::f64;
+    val ns: i64 = integer(v, t.at[str](?parts, 1)[0]);
+    # a repetition the clock could not see is a harness whose clock is too coarse
+    if (ns < 1) { t.die(t.f("{} {} reports {} ns for {}: its clock cannot resolve a repetition", v.lang.name, v.id, ns, name)); }
+    val per: f64   = ns::f64 / iters::f64;
     var k:   usize = 0;
     for (k < t.len[Seen](seen)) {
         val e: *Seen = t.at[Seen](seen, k);

@@ -1,0 +1,48 @@
+# zig, a peer. see doc/languages.md for the contract this file fills in.
+#
+# zig has no standard release mode, so the choice is stated here: ReleaseSafe,
+# which keeps the language's safety checks on, as the workload tier's contract
+# asks. the codegen kernels turn them off with @setRuntimeSafety(false), zig's
+# own unchecked spelling, so that tier is the same statements with checks off.
+# the workloads allocate from the general-purpose allocator main is handed,
+# which in ReleaseSafe is std's safety-checking allocator.
+
+[lang]
+title = "Zig"
+role = "peer"
+
+[compiler]
+env = "ZIG"
+probe = ["zig"]
+version = ["{compiler}", "version"]
+toolchain = "zig {version}"
+
+# zig compiles the program as one unit, so the harness reaches every kernel
+# through a mutable table of function pointers, which keeps them out of the
+# timing loop. every codegen kernel and its callees are align(64), as C's
+# -falign-functions=64. -mcpu is always given, since zig otherwise builds for
+# the host cpu
+[build]
+run = [
+    ["{compiler}", "build-exe", "{src}/src/main.zig", "-O", "{variant.mode}", "-mcpu={level.cpu}",
+        "--cache-dir", "{work}/cache", "--global-cache-dir", "{work}/global-cache", "--name", "bench",
+        "-femit-bin={work}/bench{exe}"],
+]
+exe = "{work}/bench{exe}"
+
+[level.baseline]
+cpu = "baseline"
+
+[level.x86-64-v2]
+cpu = "x86_64_v2"
+
+[level.x86-64-v3]
+cpu = "x86_64_v3"
+
+[level.x86-64-v4]
+cpu = "x86_64_v4"
+
+[variant.release]
+label = "zig"
+mode = "ReleaseSafe"
+note = "ReleaseSafe; codegen kernels @setRuntimeSafety(false)"

@@ -1,0 +1,45 @@
+# go, a peer. see doc/languages.md for the contract this file fills in.
+
+# vec_saxpy: go has no explicit vector type to write four lanes with.
+# cb_crossed, cb_platform: go has no platform calling convention outside cgo,
+# so there is no convention to cross or to mark
+[lang]
+title = "Go"
+role = "peer"
+absent = ["vec_saxpy", "cb_crossed", "cb_platform"]
+
+[compiler]
+env = "GO"
+probe = ["go"]
+version = ["{compiler}", "version"]
+
+# the standard release build: go build has no optimisation levels. the
+# workloads keep go's bounds checks, which is how go ships. -B turns them off
+# for the codegen package alone, the one unchecked spelling go has, so the
+# codegen rows are the same statements with the checks off. the harness calls
+# kernels through func values from another package. go cannot align
+# functions, so the codegen kernels are not on 64-byte boundaries as the c and
+# mach ones are
+[build]
+run = [["{compiler}", "build", "-C", "{src}", "-trimpath", "-gcflags=bench/codegen=-B", "-o", "{work}/bench{exe}", "."]]
+exe = "{work}/bench{exe}"
+
+# go reads its instruction-set level from GOAMD64, which arm64 ignores
+[level.baseline]
+env = { GOAMD64 = "v1" }
+
+[level.x86-64-v2]
+env = { GOAMD64 = "v2" }
+
+[level.x86-64-v3]
+env = { GOAMD64 = "v3" }
+
+[level.x86-64-v4]
+env = { GOAMD64 = "v4" }
+
+# no fast-math or native variant: go has neither switch, so those runs leave
+# go out
+[variant.release]
+label = "go"
+note = "go build, codegen package -gcflags=-B"
+env = { GOTOOLCHAIN = "local", CGO_ENABLED = "0" }

@@ -1,9 +1,9 @@
 # mach-bench
 
 How fast is [Mach](https://github.com/briar-systems/mach)? mach-bench runs the
-same kernels in Mach and in C on the same data at the same instruction-set
-level, and reports Mach's time as a ratio against C's. Lower is faster, and
-1.00x is parity.
+same kernels in Mach, C, Rust, Zig and Go on the same data at the same
+instruction-set level, and reports each language's time as a ratio against
+C's. Lower is faster, and 1.00x is parity.
 
 Every release runs the suite on each primary GitHub-hosted runner. The
 headline is the workload tier, each language's own way of doing the job at its
@@ -17,7 +17,10 @@ attaches them, never binaries:
 
 ## Running it
 
-You need `mach` and a C compiler on `PATH`, and nothing else.
+You need `mach` and a C compiler on `PATH`. Rust (`rustc`), Zig (`zig`) and Go
+(`go`) are measured when they are on `PATH` and skipped with a note when not.
+CI pins the versions a release measures (see
+[doc/languages.md](doc/languages.md#the-languages)).
 
 ```sh
 mach dep pull .
@@ -45,7 +48,7 @@ dependencies of the Mach kernels.
 | `--set <lang>.<option>=<value>` | set a language option, as `mach.std=10.9.0` to build against another std release |
 | `--host <label>`, `--cpu <name>` | describe the host in the results |
 
-`CC` and `MACH` name the compilers. `mach run . -- render <results.json>...`
+`CC`, `MACH`, `RUSTC`, `ZIG` and `GO` name the compilers. `mach run . -- render <results.json>...`
 merges results files into a release's `results.json` and `summary.md`.
 
 ## More
@@ -61,6 +64,9 @@ merges results files into a release's `results.json` and `summary.md`.
 src/            the driver: build, run interleaved, report, render
 lang/c/         the C baseline: kernels, harness, lang.toml
 lang/mach/      the Mach kernels as a project of their own, and lang.toml
+lang/rust/      the Rust peer: a kernels crate and its harness
+lang/zig/       the Zig peer
+lang/go/        the Go peer: a module with codegen and work packages
 doc/            methodology, kernels, the language contract, the results format
 out/            build output and captured runs (not tracked)
 ```
