@@ -1,0 +1,198 @@
+# The language contract
+
+A language is a directory, `lang/<name>/`, holding its kernels, its harness and
+a manifest, `lang.toml`. The driver reads the manifest and nothing else about
+the language. Adding a language never edits the driver.
+
+The contract was designed against Go, the hardest member the suite expects. Go
+has a garbage collector, no optimisation levels and bounds checks that cannot be
+turned off, and it reads its instruction-set level from an environment variable
+rather than a flag. Every axis below admits it.
+
+## What a language provides
+
+1. **Kernels.** The kernel set lives in `lang/c/kernels.c` and is listed in
+   [kernels.md](kernels.md). A language either ports a kernel under the same
+   name or declares it absent.
+2. **A harness.** This is a program that runs every kernel and speaks the result
+   protocol below.
+3. **A manifest.** `lang.toml` says how to find the compiler, how to build the
+   harness, and which compiler configurations (variants) to measure.
+
+## Tiers
+
+Every kernel belongs to one tier.
+
+- **`workload`**: each language's own way of doing the job, at its standard
+  release settings with its safety defaults on. This is the headline number,
+  and the summary chart is drawn from it.
+- **`codegen`**: the same statements in every language, with checks off where
+  the language allows. It measures code generation distance and gets its own
+  chart.
+
+A language that cannot express a codegen kernel as the same statements
+declares it absent. That is a valid result, not a failure.
+
+## The result protocol
+
+The harness takes one argument, the number of timed repetitions, and writes one
+line per kernel to stdout:
+
+```
+<name>\t<best_ns>\t<iters>\t<checksum>\t<tol>\t<group>\t<tier>
+```
+
+| field | meaning |
+| --- | --- |
+| `name` | the kernel's name, shared by every language |
+| `best_ns` | the fastest of the repetitions, in whole nanoseconds. One repetition is `iters` back-to-back calls of the kernel, after one untimed warmup repetition |
+| `iters` | calls per repetition |
+| `checksum` | the kernel's own return value from the last call, written so it reads back exactly (`%.17g` in C) |
+| `tol` | the relative checksum difference the kernel permits against the baseline |
+| `group` | the table section the kernel is reported under |
+| `tier` | `workload` or `codegen` |
+
+Lines end in `\n`. A harness on Windows writes no `\r`, though the driver
+tolerates one. Anything else on stdout is refused.
+
+What the timed region may contain:
+
+- **The kernel calls and nothing else.** Input data is generated before the
+  first kernel runs, by the shared xorshift64\* sequence in the shared draw
+  order ([methodology.md](methodology.md)), so every language sees
+  bit-identical inputs.
+- **The language's runtime as it is.** A garbage collector, bounds checks and
+  the like are part of what the language costs, and are not switched off for a
+  workload kernel. A harness may settle its runtime before a timed repetition,
+  for example by calling `runtime.GC()` in Go, but may not disable it.
+- **No allocation in a kernel** unless the kernel is about allocation. A kernel
+  that must allocate says so in its comment, and every port allocates alike.
+- **A result the optimiser must keep.** The harness accumulates every call's
+  result into a sink it cannot prove unused, and the kernels sit in a separate
+  compilation unit from the timing loop wherever the language allows.
+
+## The manifest
+
+`lang/<name>/lang.toml` is TOML. Commands are arrays of arguments run directly,
+never through a shell, so they behave the same on every host. A string in a
+manifest may hold placeholders (see below).
+
+### `[lang]`
+
+| key | meaning |
+| --- | --- |
+| `title` | the display name (default: the directory name) |
+| `role` | `baseline`, `subject` or `peer` (default `peer`). Exactly one language is the baseline, and every ratio is against it. At most one is the subject, which the table's bar follows and which charts color first |
+| `absent` | kernels the language declares it cannot express, by name |
+
+### `[compiler]`
+
+| key | meaning |
+| --- | --- |
+| `env` | a variable that names the compiler when it is set, as `CC` |
+| `probe` | names tried on `PATH` in order when the variable is unset |
+| `version` | a command whose first non-empty line of output is the compiler's version |
+| `toolchain` | how records spell the version (default `{version}`), as `mach {version}` |
+
+A peer whose compiler is not found is skipped with a note. A baseline or
+subject without one is refused.
+
+### `[component.<name>]`
+
+These are further parts measured along with the compiler, recorded with every
+record, as mach's std. `file` is a TOML file and `key` the dotted key that holds
+the version. Both are read after the build, so a dependency the build fetched is
+already in place.
+
+### `[prepare]`
+
+`run` is a list of commands to run once before the first build, unless the
+path `unless` exists, as `mach dep pull` on a fresh clone.
+
+### `[build]`
+
+`run` is a list of commands that build one variant's harness. `exe` is the path
+it builds. The driver runs the build once per variant, with `{variant.*}` and
+`{level.*}` set.
+
+### `[asm]`
+
+These keys apply only under `--asm`.
+
+| key | meaning |
+| --- | --- |
+| `args` | arguments `{asm.args}` expands to in the build command. Without `--asm`, `{asm.args}` is empty |
+| `run` | further commands to run after the build |
+| `out` | where the listing lands, printed after the table |
+
+### `[level.<name>]`
+
+There is one table per instruction-set level the language can build at.
+`baseline` is required and means the architecture's baseline ISA. A named level,
+such as `x86-64-v3`, is what `--isa <level>` asks for, and a language with no
+table for it is refused rather than built at another level. The table's keys
+are free: the build reads them as `{level.<key>}`. An `env` table inside it
+sets environment variables for the build, which is how Go would take
+`GOAMD64 = "v3"`.
+
+### `[variant.<id>]`
+
+A variant is one compiler configuration and one column of results. Its keys
+are free for the build to read as `{variant.<key>}`, apart from these:
+
+| key | meaning |
+| --- | --- |
+| `label` | the column heading (default: the id) |
+| `note` | a few words on what it is, shown in the table's header |
+| `when` | `default`, `native` (added under `--native`), `fast-math` (the set under `--fast-math`, replacing the default) or `explicit` (only when named with `--variant <lang>.<id>`). The default is `default` |
+| `tiers` | the tiers it serves (default both). A language that builds its workload kernels at one setting and its codegen kernels at another, such as Rust with and without bounds checks, declares two variants of one tier each |
+| `reference` | on the baseline, the variant every ratio is drawn against |
+| `env` | environment variables for its build |
+
+A mode with no variant in a language leaves that language out of the run. Go
+has nothing to offer `--fast-math`, so a `--fast-math` run has no Go column.
+
+### `[option.<name>]`
+
+An option is a value given on the command line as
+`--set <lang>.<name>=<value>` and read as `{option.<name>}`.
+
+| key | meaning |
+| --- | --- |
+| `help` | what it does |
+| `stage` | entries of the language directory to copy into `out/bench/<lang>/stage` and build from instead, so the option never edits the checkout |
+| `run` | commands that apply it, run once before `[prepare]` |
+
+mach's `std` option is the example. `--set mach.std=10.9.0` builds a copy of
+`lang/mach` against that std release, so a regression can be split between the
+compiler and std.
+
+### Placeholders
+
+`{name}` in a string is replaced before the command runs. A list value stands
+alone as an argument and is spliced in. An unknown name is refused.
+
+| placeholder | value |
+| --- | --- |
+| `{compiler}` | the compiler, resolved to a path |
+| `{src}` | the language directory, or its staged copy |
+| `{work}` | `out/bench/<lang>/<variant>`, a directory of the variant's own |
+| `{exe}` | the host's executable suffix, `.exe` on Windows |
+| `{sys}`, `{arch}` | the host as mach spells it: `linux`, `darwin` or `windows`, and `x86_64` or `aarch64` |
+| `{level}`, `{variant}` | the selected level's name and the variant's id |
+| `{version}` | the compiler's version line |
+| `{level.<key>}`, `{variant.<key>}` | a key of the selected level or variant table |
+| `{asm.<key>}` | a key of `[asm]`, empty without `--asm` |
+| `{option.<name>}` | a `--set` value |
+
+## Adding a language
+
+1. Make `lang/<name>/`, with a harness that speaks the protocol and kernels
+   under the shared names.
+2. Write `lang.toml` with `role = "peer"`, a `baseline` level, any raised levels
+   it can build at, and at least one variant per tier it serves.
+3. List the codegen kernels it cannot express under `absent`.
+4. Run `mach run . -- --check --lang c --lang <name>` and confirm every row is
+   `=` or `~`.
+5. Install its toolchain in `.github/workflows/ci.yml`'s bench job, so releases
+   measure it.

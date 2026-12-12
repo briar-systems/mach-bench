@@ -1,0 +1,35 @@
+# the host the driver was built for, in mach's spellings
+
+use std.types.string.str;
+
+# the operating system: linux, darwin or windows
+pub fun sys() str {
+    $if ($mach.build.sys == $mach.sys.linux)   { ret "linux"; }
+    $or ($mach.build.sys == $mach.sys.darwin)  { ret "darwin"; }
+    $or ($mach.build.sys == $mach.sys.windows) { ret "windows"; }
+    $or                                        { $error("mach-bench runs on linux, darwin and windows"); }
+}
+
+# the architecture: x86_64 or aarch64
+pub fun arch() str {
+    $if ($mach.build.arch == $mach.arch.x86_64)  { ret "x86_64"; }
+    $or ($mach.build.arch == $mach.arch.aarch64) { ret "aarch64"; }
+    $or                                          { $error("mach-bench runs on x86_64 and aarch64"); }
+}
+
+# the suffix an executable carries here
+pub fun exe() str {
+    $if ($mach.build.sys == $mach.sys.windows) { ret ".exe"; }
+    $or                                        { ret ""; }
+}
+
+# the host as `<sys>-<arch>`, the name mach gives its target
+pub fun name() str {
+    $if ($mach.build.sys == $mach.sys.linux && $mach.build.arch == $mach.arch.x86_64)    { ret "linux-x86_64"; }
+    $or ($mach.build.sys == $mach.sys.linux && $mach.build.arch == $mach.arch.aarch64)   { ret "linux-aarch64"; }
+    $or ($mach.build.sys == $mach.sys.darwin && $mach.build.arch == $mach.arch.x86_64)   { ret "darwin-x86_64"; }
+    $or ($mach.build.sys == $mach.sys.darwin && $mach.build.arch == $mach.arch.aarch64)  { ret "darwin-aarch64"; }
+    $or ($mach.build.sys == $mach.sys.windows && $mach.build.arch == $mach.arch.x86_64)  { ret "windows-x86_64"; }
+    $or ($mach.build.sys == $mach.sys.windows && $mach.build.arch == $mach.arch.aarch64) { ret "windows-aarch64"; }
+    $or                                                                                  { $error("mach-bench runs on linux, darwin and windows, on x86_64 and aarch64"); }
+}

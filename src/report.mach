@@ -1,0 +1,269 @@
+# results as JSON: written by `--report json`, read back by `render`
+#
+# the document is {"schema": 1, "records": [...]}, one record per kernel, host,
+# language and variant, each carrying everything needed to read it alone: its
+# run, its toolchain and component versions, and the raw measurement. merging
+# results is concatenating their records. doc/results.md lists every field.
+
+use json.decode;
+use json.error.JsonError;
+use json.ndjson;
+use json.parse;
+use json.value;
+use A: std.allocator;
+use std.collections.vector.Vector;
+use std.io.writer;
+use std.io.writer.WriteError;
+use std.types.bool.bool;
+use std.types.bool.false;
+use std.types.bool.true;
+use std.types.error.err;
+use std.types.option.opt;
+use std.types.result.res;
+use std.types.size.usize;
+use std.types.string.str;
+use std.types.string.str_len;
+
+use driver.expand.Var;
+use driver.proc;
+use driver.record;
+use driver.record.Column;
+use driver.record.Record;
+use driver.record.Results;
+use driver.record.Run;
+use t: driver.text;
+
+fun ok(e: err[WriteError]) {
+    if (sel e.err) { t.oom(); }
+}
+
+fun one(o: *ndjson.Object, r: *Record) {
+    val c:   *Column = r.col;
+    val run: *Run    = c.run;
+    ok(ndjson.field_str(o, "run", run.id));
+    ok(ndjson.field_str(o, "host", run.host));
+    ok(ndjson.field_str(o, "target", run.target));
+    ok(ndjson.field_str_or_null(o, "cpu", run.cpu));
+    ok(ndjson.field_str(o, "level", run.level));
+    ok(ndjson.field_str(o, "mode", run.mode));
+    ok(ndjson.field_i64(o, "reps", run.reps));
+    ok(ndjson.field_i64(o, "rounds", run.rounds));
+    ok(ndjson.field_str(o, "lang", c.lang));
+    ok(ndjson.field_str(o, "title", c.title));
+    ok(ndjson.field_str(o, "role", c.role));
+    ok(ndjson.field_str(o, "variant", c.variant));
+    ok(ndjson.field_str(o, "label", c.label));
+    ok(ndjson.field_str(o, "note", c.note));
+    ok(ndjson.field_bool(o, "reference", c.reference));
+    ok(ndjson.field_str(o, "toolchain", c.toolchain));
+    var comps: ndjson.Object;
+    ok(ndjson.field_object_begin(o, "components", ?comps));
+    var i: usize = 0;
+    for (i < t.len[Var](?c.components)) {
+        val v: *Var = t.at[Var](?c.components, i);
+        ok(ndjson.field_str(?comps, v.name, v.text));
+        i = i + 1;
+    }
+    ok(ndjson.object_end_value(?comps));
+    var tiers: ndjson.Array;
+    ok(ndjson.field_array_begin(o, "tiers", ?tiers));
+    if (c.workload)              { ok(writer.write_str(o.w, "\"workload\"")); }
+    if (c.workload && c.codegen) { ok(writer.write_str(o.w, ",")); }
+    if (c.codegen)               { ok(writer.write_str(o.w, "\"codegen\"")); }
+    ok(ndjson.array_end(?tiers));
+    ok(ndjson.field_str(o, "kernel", r.kernel));
+    ok(ndjson.field_str(o, "group", r.group));
+    ok(ndjson.field_str(o, "tier", r.tier));
+    ok(ndjson.field_bool(o, "absent", r.absent));
+    ok(ndjson.field_i64(o, "iters", r.iters));
+    ok(ndjson.field_f64(o, "tol", r.tol));
+    if (r.absent) {
+        ok(ndjson.field_null(o, "ns"));
+        ok(ndjson.field_null(o, "spread"));
+        ok(ndjson.field_null(o, "checksum"));
+    }
+    or {
+        ok(ndjson.field_f64(o, "ns", r.ns));
+        ok(ndjson.field_f64(o, "spread", r.spread));
+        ok(ndjson.field_f64(o, "checksum", r.checksum));
+    }
+}
+
+# the results as a JSON document, one record to a line
+pub fun write(r: *Results) str {
+    val b: *t.Buf = t.buf();
+    t.putf(b, "{{\"schema\":{},\"records\":[", record.SCHEMA);
+    var i: usize = 0;
+    for (i < t.len[Record](?r.records)) {
+        if (i > 0) { t.put(b, ","); }
+        t.put(b, "\n");
+        var o: ndjson.Object;
+        ok(ndjson.object_begin(?b.w, ?o));
+        one(?o, t.at[Record](?r.records, i));
+        ok(ndjson.object_end_value(?o));
+        i = i + 1;
+    }
+    t.put(b, "\n]}\n");
+    ret t.text(b);
+}
+
+fun member(o: *value.Value, key: str) *value.Value {
+    val got: opt[*value.Value] = value.value_find(o, key);
+    if (sel got.none) { ret nil; }
+    ret got.some;
+}
+
+fun text(from: str, o: *value.Value, key: str) str {
+    val v: *value.Value = member(o, key);
+    if (v == nil || value.value_is_null(v)) { ret nil; }
+    if (!value.value_is_string(v))          { t.die(t.f("{}: {} is not a string", from, key)); }
+    var n: usize = 0;
+    value.value_string(v, ?n);
+    val got: res[*u8, A.Error] = A.zallocate[u8](?t.a, n + 1);
+    if (sel got.err) { t.oom(); }
+    val decoded: res[usize, JsonError] = decode.value_string_decode(v, got.ok, n + 1);
+    if (sel decoded.err) { t.die(t.f("{}: {} is not a valid string", from, key)); }
+    got.ok[decoded.ok] = 0;
+    ret got.ok;
+}
+
+fun number(from: str, o: *value.Value, key: str) f64 {
+    val v: *value.Value = member(o, key);
+    if (v == nil || value.value_is_null(v)) { ret 0.0; }
+    if (!value.value_is_number(v))          { t.die(t.f("{}: {} is not a number", from, key)); }
+    ret value.value_float(v);
+}
+
+fun flag(o: *value.Value, key: str) bool {
+    val v: *value.Value = member(o, key);
+    if (v == nil || !value.value_is_bool(v)) { ret false; }
+    ret value.value_bool(v);
+}
+
+fun find_run(into: *Results, id: str) *Run {
+    var i: usize = 0;
+    for (i < t.len[*Run](?into.runs)) {
+        val r: *Run = t.at[*Run](?into.runs, i)[0];
+        if (t.eq(r.id, id)) { ret r; }
+        i = i + 1;
+    }
+    ret nil;
+}
+
+fun find_col(into: *Results, run: *Run, lang: str, variant: str) *Column {
+    var i: usize = 0;
+    for (i < t.len[*Column](?into.cols)) {
+        val c: *Column = t.at[*Column](?into.cols, i)[0];
+        if (c.run == run && t.eq(c.lang, lang) && t.eq(c.variant, variant)) { ret c; }
+        i = i + 1;
+    }
+    ret nil;
+}
+
+# read a results file and add its records to `into`; a run already present is
+# refused, since two files holding one run would double its records
+pub fun read(path: str, into: *Results) {
+    val src:    str                         = proc_read(path);
+    val parsed: res[value.Value, JsonError] = parse.parse(src, str_len(src), ?t.a);
+    if (sel parsed.err) { t.die(t.f("{} is not valid JSON", path)); }
+    var doc:    value.Value = parsed.ok;
+    val schema: f64         = number(path, ?doc, "schema");
+    if (schema != record.SCHEMA::f64) { t.die(t.f("{} is schema {}, and this driver reads schema {}", path, schema::i64, record.SCHEMA)); }
+    val list: *value.Value = member(?doc, "records");
+    if (list == nil || !value.value_is_array(list)) { t.die(t.f("{} has no records array", path)); }
+    var fresh: Vector[*Run] = t.list[*Run]();
+    var i:     usize        = 0;
+    for (i < value.value_count(list)) {
+        val item: opt[*value.Value] = value.value_get(list, i);
+        i = i + 1;
+        if (sel item.none) { cnt; }
+        val o:   *value.Value = item.some;
+        val id:  str          = text(path, o, "run");
+        var run: *Run         = find_run(into, id);
+        if (run == nil) {
+            run        = t.new[Run]();
+            run.id     = id;
+            run.host   = text(path, o, "host");
+            run.target = text(path, o, "target");
+            run.cpu    = text(path, o, "cpu");
+            run.level  = text(path, o, "level");
+            run.mode   = text(path, o, "mode");
+            run.reps   = number(path, o, "reps")::i64;
+            run.rounds = number(path, o, "rounds")::i64;
+            t.push[*Run](?into.runs, run);
+            t.push[*Run](?fresh, run);
+        }
+        or (!owns(?fresh, run)) { t.die(t.f("run \"{}\" is in {} and in an earlier file", id, path)); }
+        val lang:    str     = text(path, o, "lang");
+        val variant: str     = text(path, o, "variant");
+        var col:     *Column = find_col(into, run, lang, variant);
+        if (col == nil) {
+            col            = t.new[Column]();
+            col.run        = run;
+            col.lang       = lang;
+            col.variant    = variant;
+            col.title      = text(path, o, "title");
+            col.role       = text(path, o, "role");
+            col.label      = text(path, o, "label");
+            col.note       = text(path, o, "note");
+            col.reference  = flag(o, "reference");
+            col.toolchain  = text(path, o, "toolchain");
+            col.components = t.list[Var]();
+            val comps: *value.Value = member(o, "components");
+            if (comps != nil && value.value_is_object(comps)) {
+                var k: usize = 0;
+                for (k < value.value_count(comps)) {
+                    val key: opt[str]          = value.value_key(comps, k);
+                    val cv:  opt[*value.Value] = value.value_get(comps, k);
+                    k = k + 1;
+                    if (sel key.none) { cnt; }
+                    if (sel cv.none)  { cnt; }
+                    val name: str = t.slice(key.some, 0, value.value_key_len(comps, k - 1));
+                    t.push[Var](?col.components, Var{name: name, text: text(path, comps, name)});
+                }
+            }
+            val tiers: *value.Value = member(o, "tiers");
+            if (tiers != nil && value.value_is_array(tiers)) {
+                var q: usize = 0;
+                for (q < value.value_count(tiers)) {
+                    val tv: opt[*value.Value] = value.value_get(tiers, q);
+                    q = q + 1;
+                    if (sel tv.none) { cnt; }
+                    var n:    usize = 0;
+                    val p:    *u8   = value.value_string(tv.some, ?n);
+                    val name: str   = t.slice(p, 0, n);
+                    if (t.eq(name, "codegen"))  { col.codegen = true; }
+                    if (t.eq(name, "workload")) { col.workload = true; }
+                }
+            }
+            t.push[*Column](?into.cols, col);
+        }
+        t.push[Record](?into.records, Record{
+            col:      col,
+            kernel:   text(path, o, "kernel"),
+            group:    text(path, o, "group"),
+            tier:     text(path, o, "tier"),
+            absent:   flag(o, "absent"),
+            iters:    number(path, o, "iters")::i64,
+            ns:       number(path, o, "ns"),
+            spread:   number(path, o, "spread"),
+            checksum: number(path, o, "checksum"),
+            tol:      number(path, o, "tol"),
+        });
+    }
+}
+
+fun owns(list: *Vector[*Run], r: *Run) bool {
+    var i: usize = 0;
+    for (i < t.len[*Run](list)) {
+        if (t.at[*Run](list, i)[0] == r) { ret true; }
+        i = i + 1;
+    }
+    ret false;
+}
+
+fun proc_read(path: str) str {
+    val got: str = proc.read(path);
+    if (got == nil) { t.die(t.f("cannot read {}", path)); }
+    ret got;
+}

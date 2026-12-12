@@ -1,0 +1,196 @@
+# summary.md: the charts' numbers and every run's full table, as plain markdown
+
+use std.collections.vector.Vector;
+use std.types.bool.bool;
+use std.types.bool.false;
+use std.types.bool.true;
+use std.types.option.opt;
+use std.types.size.usize;
+use std.types.string.str;
+
+use an: driver.analysis;
+use driver.analysis.Row;
+use driver.analysis.View;
+use driver.chart;
+use driver.record;
+use driver.record.Column;
+use driver.record.Results;
+use driver.record.Run;
+use driver.table;
+use t: driver.text;
+
+# text safe in a markdown table cell, ASCII only
+fun cell(s: str) str {
+    val b: *t.Buf = t.buf();
+    var i: usize  = 0;
+    for (s != nil && s[i] != 0) {
+        val c: u8 = s[i];
+        i = i + 1;
+        if (c == '|')          { t.put(b, "\\|"); }
+        or (c < 32 || c > 126) { t.put(b, "?"); }
+        or {
+            var one: [2]u8;
+            one[0] = c;
+            one[1] = 0;
+            t.put(b, ?one[0]);
+        }
+    }
+    ret t.text(b);
+}
+
+fun mean_cell(s: an.Summary) str {
+    if (s.n == 0)      { ret "-"; }
+    if (s.n < s.total) { ret t.f("{} ({} of {})", t.ratio(s.value), s.n, s.total); }
+    ret t.ratio(s.value);
+}
+
+fun tier_table(b: *t.Buf, r: *Results, views: *Vector[*View], tier: str) {
+    var langs:  Vector[*Column] = chart.languages(r);
+    var groups: Vector[str]     = t.list[str]();
+    var i:      usize           = 0;
+    for (i < t.len[*View](views)) {
+        var g: Vector[str] = an.groups(t.at[*View](views, i)[0], tier);
+        var k: usize       = 0;
+        for (k < t.len[str](?g)) {
+            val name: str   = t.at[str](?g, k)[0];
+            var seen: bool  = false;
+            var q:    usize = 0;
+            for (q < t.len[str](?groups)) {
+                if (t.eq(t.at[str](?groups, q)[0], name)) { seen = true; }
+                q = q + 1;
+            }
+            if (!seen) { t.push[str](?groups, name); }
+            k = k + 1;
+        }
+        i = i + 1;
+    }
+    # a tier of one group has no separate total, as in the charts
+    var extra: usize = 1;
+    if (t.len[str](?groups) == 1) { extra = 0; }
+    t.put(b, "| run |");
+    var li: usize = 0;
+    for (li < t.len[*Column](?langs)) {
+        val title: str   = t.at[*Column](?langs, li)[0].title;
+        var gi:    usize = 0;
+        for (gi < t.len[str](?groups)) {
+            t.putf(b, " {} {} |", cell(title), cell(t.at[str](?groups, gi)[0]));
+            gi = gi + 1;
+        }
+        if (extra == 1) { t.putf(b, " {} {} |", cell(title), tier); }
+        li = li + 1;
+    }
+    t.put(b, "\n| --- |");
+    var n: usize = 0;
+    for (n < t.len[*Column](?langs) * (t.len[str](?groups) + extra)) {
+        t.put(b, " --- |");
+        n = n + 1;
+    }
+    t.put(b, "\n");
+    var vi: usize = 0;
+    for (vi < t.len[*View](views)) {
+        val v: *View = t.at[*View](views, vi)[0];
+        vi = vi + 1;
+        t.putf(b, "| {} |", cell(v.run.id));
+        var lj: usize = 0;
+        for (lj < t.len[*Column](?langs)) {
+            val lang: str = t.at[*Column](?langs, lj)[0].lang;
+            lj = lj + 1;
+            var ci: usize = 0;
+            for (ci < t.len[*Column](?v.cols) && !t.eq(t.at[*Column](?v.cols, ci)[0].lang, lang)) { ci = ci + 1; }
+            var gi: usize = 0;
+            for (gi < t.len[str](?groups) + extra) {
+                if (ci == t.len[*Column](?v.cols)) { t.put(b, " - |"); }
+                or {
+                    var f: an.Filter = an.Filter{tier: tier};
+                    if (gi < t.len[str](?groups)) { f.group = t.at[str](?groups, gi)[0]; }
+                    t.putf(b, " {} |", mean_cell(an.geomean(v, ci, v.ref, f)));
+                }
+                gi = gi + 1;
+            }
+        }
+        t.put(b, "\n");
+    }
+}
+
+fun run_table(b: *t.Buf, v: *View) {
+    t.putf(b, "\n### {}\n\n", cell(v.run.id));
+    if (v.run.cpu != nil) { t.putf(b, "- cpu: {}\n", cell(v.run.cpu)); }
+    t.putf(b, "- level: {}, mode: {}, best of {} rounds x {} reps\n", v.run.level, v.run.mode, v.run.rounds, v.run.reps);
+    var i: usize = 0;
+    for (i < t.len[*Column](?v.cols)) {
+        val c: *Column = t.at[*Column](?v.cols, i)[0];
+        t.putf(b, "- {} `{}`: {}", cell(c.title), cell(c.label), cell(table.toolchain(c)));
+        if (c.reference) { t.put(b, " (reference)"); }
+        t.put(b, "\n");
+        i = i + 1;
+    }
+    t.put(b, "\n| kernel | group | tier |");
+    var c1: usize = 0;
+    for (c1 < t.len[*Column](?v.cols)) {
+        t.putf(b, " {} |", cell(t.at[*Column](?v.cols, c1)[0].label));
+        c1 = c1 + 1;
+    }
+    var others: Vector[usize] = an.others(v);
+    var o1:     usize         = 0;
+    for (o1 < t.len[usize](?others)) {
+        t.putf(b, " {} ratio |", cell(t.at[*Column](?v.cols, t.at[usize](?others, o1)[0])[0].label));
+        o1 = o1 + 1;
+    }
+    t.put(b, " chk |\n| --- | --- | --- |");
+    var c2: usize = 0;
+    for (c2 < t.len[*Column](?v.cols) + t.len[usize](?others) + 1) {
+        t.put(b, " ---: |");
+        c2 = c2 + 1;
+    }
+    t.put(b, "\n");
+    var r: usize = 0;
+    for (r < t.len[Row](?v.rows)) {
+        val row: *Row = t.at[Row](?v.rows, r);
+        r = r + 1;
+        t.putf(b, "| {} | {} | {} |", cell(row.kernel), cell(row.group), row.tier);
+        var c3: usize = 0;
+        for (c3 < t.len[*Column](?v.cols)) {
+            val ce: *an.Cell = an.cell(row, c3);
+            if (ce.has)    { t.putf(b, " {} |", t.human(ce.ns)); }
+            or (ce.absent) { t.put(b, " absent |"); }
+            or             { t.put(b, " - |"); }
+            c3 = c3 + 1;
+        }
+        var o2: usize = 0;
+        for (o2 < t.len[usize](?others)) {
+            val x: opt[f64] = an.ratio(row, t.at[usize](?others, o2)[0], v.ref);
+            if (sel x.some) { t.putf(b, " {} |", t.ratio(x.some)); }
+            or              { t.put(b, " - |"); }
+            o2 = o2 + 1;
+        }
+        val m: str = an.mark(v, row);
+        if (t.eq(m, "=")) { t.put(b, " = |\n"); }
+        or (t.eq(m, "~")) { t.put(b, " ~ |\n"); }
+        or                { t.put(b, " **!** |\n"); }
+    }
+}
+
+# the summary document for a set of results
+pub fun render(r: *Results) str {
+    var views: Vector[*View] = t.list[*View]();
+    var i:     usize         = 0;
+    for (i < t.len[*Run](?r.runs)) {
+        t.push[*View](?views, an.view(r, t.at[*Run](?r.runs, i)[0]));
+        i = i + 1;
+    }
+    val b: *t.Buf = t.buf();
+    t.putf(b, "# mach-bench {}\n\n", $project.version);
+    t.put(b, "Each ratio is a language's time over the C reference variant's (marked in each run below), within one interleaved run on one host. Lower is faster and 1.00x is parity. A geomean over fewer kernels than its group holds says so, as `(n of m)`.\n\n");
+    t.put(b, "Workload kernels are each language's own way of doing the job, at its standard release settings. Codegen kernels are the same statements in every language. See doc/methodology.md in the repository.\n\n");
+    t.put(b, "## Workload\n\n");
+    tier_table(b, r, ?views, "workload");
+    t.put(b, "\n## Codegen\n\n");
+    tier_table(b, r, ?views, "codegen");
+    t.put(b, "\n## Runs\n");
+    var k: usize = 0;
+    for (k < t.len[*View](?views)) {
+        run_table(b, t.at[*View](?views, k)[0]);
+        k = k + 1;
+    }
+    ret t.text(b);
+}

@@ -1,0 +1,73 @@
+# mach, the language this suite measures. see doc/languages.md for the
+# contract this file fills in.
+
+[lang]
+title = "mach"
+role = "subject"
+
+[compiler]
+env = "MACH"
+probe = ["mach"]
+version = ["{compiler}", "--version"]
+toolchain = "mach {version}"
+
+# std is measured along with the compiler, so its version travels with every
+# record
+[component.std]
+file = "{src}/dep/std/mach.toml"
+key = "project.version"
+
+# a fresh clone has no dep/; pull it before the first build
+[prepare]
+unless = "{src}/dep/std"
+run = [["{compiler}", "dep", "pull", "{src}"]]
+
+[build]
+run = [["{compiler}", "build", "{src}", "-t", "{level.target}", "-p", "{variant.profile}", "{asm.args}"]]
+exe = "{src}/out/{level.target}/{variant.profile}/bin/bench{exe}"
+
+[asm]
+args = ["--emit", "asm", "--emit", "exe"]
+out = "{src}/out/{level.target}/{variant.profile}/asm/bench/bench/kernels.masc"
+
+# `--set mach.std=<version>` builds a copy of this directory against that std
+# release, so a regression can be split between the compiler and std
+[option.std]
+help = "build against std <version> instead of the pinned release"
+stage = ["mach.toml", "lang.toml", "src"]
+run = [
+    ["{compiler}", "project", "set", "{src}", "dep.std.version=={option.std}"],
+    ["{compiler}", "dep", "update", "{src}", "std"],
+]
+
+# each level is a target of the host declared in mach.toml, whose `ext` names it
+[level.baseline]
+target = "{sys}-{arch}"
+
+[level.x86-64-v2]
+target = "{sys}-{arch}-v2"
+
+[level.x86-64-v3]
+target = "{sys}-{arch}-v3"
+
+[level.x86-64-v4]
+target = "{sys}-{arch}-v4"
+
+[variant.release]
+label = "mach"
+profile = "release"
+note = "profile release (simd=scalarize, relax=none)"
+
+# release plus float reassociation, the mach side of `cc -ffast-math`
+[variant.reassoc]
+label = "mach"
+profile = "reassoc"
+note = "profile reassoc (simd=scalarize, relax=float-reassoc)"
+when = "fast-math"
+
+# an unoptimized build, only when named: `--variant mach.debug`
+[variant.debug]
+label = "mach debug"
+profile = "debug"
+note = "profile debug (unoptimized)"
+when = "explicit"

@@ -2,13 +2,13 @@
 //
 // runs every registered kernel and writes one machine-readable line per kernel:
 //
-//     <name>\t<best_ns>\t<iters>\t<checksum>\t<tol>\t<group>\t<basis>
+//     <name>\t<best_ns>\t<iters>\t<checksum>\t<tol>\t<group>\t<tier>
 //
 // best_ns is the fastest of `reps` timed repetitions, each repetition being
 // `iters` back-to-back kernel invocations. minimum rather than mean, because
 // the fastest observed run is the one least polluted by scheduling noise.
 //
-// the Mach harness in src/harness.mach emits the identical format.
+// this is the result protocol every language speaks, doc/languages.md.
 
 // the monotonic clock is not ISO C. on posix hosts clock_gettime needs the
 // level declared here, so the build line stays a plain -std=c11. windows has
@@ -72,7 +72,7 @@ static long long time_kernel(kernel_fn fn, int iters, double *checksum) {
 }
 
 // optional first positional argument: timed repetitions per kernel.
-// src/main.mach takes the same argument in the same position.
+// lang/mach/src/bin/main.mach takes the same argument in the same position.
 int main(int argc, char **argv) {
     int reps = DEFAULT_REPS;
     if (argc > 1) {
@@ -100,7 +100,7 @@ int main(int argc, char **argv) {
         }
 
         printf("%s\t%lld\t%d\t%.17g\t%g\t%s\t%s\n", kernels[k].name, best, kernels[k].iters, checksum,
-               kernels[k].tol, kernels[k].group, kernels[k].basis);
+               kernels[k].tol, kernels[k].group, kernels[k].tier);
     }
 
     return 0;

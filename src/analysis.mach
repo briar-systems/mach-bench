@@ -1,0 +1,348 @@
+# one run's records arranged as a grid of kernels by columns, and the ratios
+# and geometric means the table and the charts draw from it
+#
+# a ratio is a column's time over another column's time for one kernel, so
+# lower is faster and 1.0 is parity. ratios are only taken inside one run.
+# a geometric mean covers the kernels both columns have; a language that
+# declares kernels absent is averaged over fewer, and every geomean carries
+# its count so that is never hidden.
+
+use math.scalar;
+use std.collections.vector.Vector;
+use std.types.bool.bool;
+use std.types.bool.false;
+use std.types.bool.true;
+use std.types.option.opt;
+use std.types.size.usize;
+use std.types.string.str;
+
+use driver.record;
+use driver.record.Column;
+use driver.record.Record;
+use driver.record.Results;
+use driver.record.Run;
+use t: driver.text;
+
+# one kernel as one column measured it
+# ---
+# has:      the column measured it
+# absent:   the column's language declares it absent
+# ns:       per-invocation time
+# spread:   slowest over fastest across rounds
+# checksum: its result
+pub rec Cell {
+    has:      bool;
+    absent:   bool;
+    ns:       f64;
+    spread:   f64;
+    checksum: f64;
+}
+
+# one kernel across every column
+pub rec Row {
+    kernel: str;
+    group:  str;
+    tier:   str;
+    tol:    f64;
+    cells:  Vector[Cell];
+}
+
+# a run as a grid
+# ---
+# run:        the run
+# cols:       its columns, baseline first
+# ref:        the reference column, every ratio's default denominator
+# subject:    the column the table's bar follows: the subject's first, else the
+#             first non-baseline one, else the reference
+# rows:       one per kernel, in the order the baseline reports them
+# lone:       kernels a column serving their tier neither measured nor declares absent
+# mismatched: kernels whose group or tier differs between languages, or whose tier is unknown
+pub rec View {
+    run:        *Run;
+    cols:       Vector[*Column];
+    ref:        usize;
+    subject:    usize;
+    rows:       Vector[Row];
+    lone:       Vector[str];
+    mismatched: Vector[str];
+}
+
+fun serves(c: *Column, tier: str) bool {
+    if (t.eq(tier, "codegen"))  { ret c.codegen; }
+    if (t.eq(tier, "workload")) { ret c.workload; }
+    ret true;
+}
+
+fun note_once(list: *Vector[str], k: str) {
+    var i: usize = 0;
+    for (i < t.len[str](list)) {
+        if (t.eq(t.at[str](list, i)[0], k)) { ret; }
+        i = i + 1;
+    }
+    t.push[str](list, k);
+}
+
+fun find_row(v: *View, kernel: str) *Row {
+    var i: usize = 0;
+    for (i < t.len[Row](?v.rows)) {
+        val r: *Row = t.at[Row](?v.rows, i);
+        if (t.eq(r.kernel, kernel)) { ret r; }
+        i = i + 1;
+    }
+    ret nil;
+}
+
+# arrange one run of a set of results
+pub fun view(res_: *Results, run: *Run) *View {
+    val v: *View = t.new[View]();
+    v.run        = run;
+    v.cols       = record.cols_of(res_, run);
+    v.rows       = t.list[Row]();
+    v.lone       = t.list[str]();
+    v.mismatched = t.list[str]();
+    val n:        usize = t.len[*Column](?v.cols);
+    var have_ref: bool  = false;
+    var have_sub: bool  = false;
+    var i:        usize = 0;
+    for (i < n) {
+        val c: *Column = t.at[*Column](?v.cols, i)[0];
+        if (c.reference && !have_ref) {
+            v.ref    = i;
+            have_ref = true;
+        }
+        if (t.eq(c.role, "subject") && !have_sub) {
+            v.subject = i;
+            have_sub  = true;
+        }
+        i = i + 1;
+    }
+    if (!have_ref) { t.die(t.f("run {} has no reference column", run.id)); }
+    if (!have_sub) {
+        v.subject = v.ref;
+        var j: usize = 0;
+        for (j < n) {
+            if (!record.is_baseline(t.at[*Column](?v.cols, j)[0])) {
+                v.subject = j;
+                brk;
+            }
+            j = j + 1;
+        }
+    }
+
+    var recs: Vector[Record] = record.of_run(res_, run);
+    var k:    usize          = 0;
+    for (k < t.len[Record](?recs)) {
+        val r: *Record = t.at[Record](?recs, k);
+        k = k + 1;
+        var row: *Row = find_row(v, r.kernel);
+        if (row == nil) {
+            var cells: Vector[Cell] = t.list[Cell]();
+            var c:     usize        = 0;
+            for (c < n) {
+                t.push[Cell](?cells, Cell{});
+                c = c + 1;
+            }
+            t.push[Row](?v.rows, Row{kernel: r.kernel, group: r.group, tier: r.tier, tol: r.tol, cells: cells});
+            row = t.at[Row](?v.rows, t.len[Row](?v.rows) - 1);
+        }
+        or (!r.absent && (!t.eq(row.group, r.group) || !t.eq(row.tier, r.tier))) {
+            note_once(?v.mismatched, r.kernel);
+        }
+        var at: usize = 0;
+        for (at < n && t.at[*Column](?v.cols, at)[0] != r.col) { at = at + 1; }
+        val cell: *Cell = t.at[Cell](?row.cells, at);
+        if (r.absent) { cell.absent = true; }
+        or {
+            cell.has      = true;
+            cell.ns       = r.ns;
+            cell.spread   = r.spread;
+            cell.checksum = r.checksum;
+        }
+    }
+
+    var q: usize = 0;
+    for (q < t.len[Row](?v.rows)) {
+        val row: *Row = t.at[Row](?v.rows, q);
+        q = q + 1;
+        if (!t.eq(row.tier, "codegen") && !t.eq(row.tier, "workload")) { note_once(?v.mismatched, row.kernel); }
+        var c: usize = 0;
+        for (c < n) {
+            val col:  *Column = t.at[*Column](?v.cols, c)[0];
+            val cell: *Cell   = t.at[Cell](?row.cells, c);
+            # the baseline must measure every kernel: it is what the others are against
+            if (!cell.has && (record.is_baseline(col) || (!cell.absent && serves(col, row.tier)))) {
+                note_once(?v.lone, row.kernel);
+            }
+            c = c + 1;
+        }
+    }
+    ret v;
+}
+
+# the cell of a row in a column
+pub fun cell(r: *Row, col: usize) *Cell {
+    ret t.at[Cell](?r.cells, col);
+}
+
+# a column's time for a row over another column's, when both measured it
+pub fun ratio(r: *Row, col: usize, against: usize) opt[f64] {
+    val a: *Cell = cell(r, col);
+    val b: *Cell = cell(r, against);
+    if (!a.has || !b.has || b.ns <= 0.0) { ret opt[f64].none{}; }
+    ret opt[f64].some{a.ns / b.ns};
+}
+
+# relative difference of two checksums, 0 when identical
+pub fun rel(x: f64, y: f64) f64 {
+    if (x == y)               { ret 0.0; }
+    if (x == 0.0 || y == 0.0) { ret 1.0; }
+    var d: f64 = x - y;
+    if (d < 0.0) { d = 0.0 - d; }
+    var m: f64 = x;
+    if (m < 0.0) { m = 0.0 - m; }
+    var m2: f64 = y;
+    if (m2 < 0.0) { m2 = 0.0 - m2; }
+    if (m2 > m)   { m = m2; }
+    ret d / m;
+}
+
+# the natural logarithm, for geometric means and log-scale bars
+pub fun ln(x: f64) f64 {
+    ret scalar.ln_f64(x);
+}
+
+# e to the x
+pub fun exp(x: f64) f64 {
+    ret scalar.exp_f64(x);
+}
+
+# a running geometric mean
+# ---
+# sum: the sum of logs so far
+# n:   ratios taken
+pub rec Geo {
+    sum: f64;
+    n:   i64;
+}
+
+# take one ratio into a mean
+pub fun take(g: *Geo, ratio: f64) {
+    g.sum = g.sum + ln(ratio);
+    g.n   = g.n + 1;
+}
+
+# the mean, 0 when nothing was taken
+pub fun mean(g: Geo) f64 {
+    if (g.n == 0) { ret 0.0; }
+    ret exp(g.sum / g.n::f64);
+}
+
+# which rows a geomean covers: one group, one tier, or every row
+# ---
+# group: rows of this group, nil for any
+# tier:  rows of this tier, nil for any
+pub rec Filter {
+    group: str;
+    tier:  str;
+}
+
+fun admits(f: Filter, r: *Row) bool {
+    if (f.group != nil && !t.eq(f.group, r.group)) { ret false; }
+    if (f.tier != nil && !t.eq(f.tier, r.tier))    { ret false; }
+    ret true;
+}
+
+# a column's geomean against another over the rows a filter admits, with the
+# number of rows it covers and the number admitted
+# ---
+# n:     ratios in the mean
+# total: rows the filter admits
+pub rec Summary {
+    value: f64;
+    n:     i64;
+    total: i64;
+}
+
+# a column's geomean against another over the rows a filter admits
+pub fun geomean(v: *View, col: usize, against: usize, f: Filter) Summary {
+    var g:     Geo   = Geo{};
+    var total: i64   = 0;
+    var i:     usize = 0;
+    for (i < t.len[Row](?v.rows)) {
+        val r: *Row = t.at[Row](?v.rows, i);
+        i = i + 1;
+        if (!admits(f, r)) { cnt; }
+        total = total + 1;
+        val x: opt[f64] = ratio(r, col, against);
+        if (sel x.some) { take(?g, x.some); }
+    }
+    ret Summary{value: mean(g), n: g.n, total: total};
+}
+
+# the groups of a view in the order rows first show them, optionally of one tier
+pub fun groups(v: *View, tier: str) Vector[str] {
+    var out: Vector[str] = t.list[str]();
+    var i:   usize       = 0;
+    for (i < t.len[Row](?v.rows)) {
+        val r: *Row = t.at[Row](?v.rows, i);
+        i = i + 1;
+        if (tier != nil && !t.eq(r.tier, tier)) { cnt; }
+        note_once(?out, r.group);
+    }
+    ret out;
+}
+
+# the columns a chart draws for a run: every non-baseline column, in order
+pub fun others(v: *View) Vector[usize] {
+    var out: Vector[usize] = t.list[usize]();
+    var i:   usize         = 0;
+    for (i < t.len[*Column](?v.cols)) {
+        if (!record.is_baseline(t.at[*Column](?v.cols, i)[0])) { t.push[usize](?out, i); }
+        i = i + 1;
+    }
+    ret out;
+}
+
+# how a row's checksums agree: `=` bit-identical everywhere, `~` within the
+# kernel's tolerance, `!` beyond it. every non-baseline column is compared with
+# every baseline column
+pub fun mark(v: *View, r: *Row) str {
+    var worst: f64   = 0.0;
+    var i:     usize = 0;
+    for (i < t.len[*Column](?v.cols)) {
+        val o:  *Column = t.at[*Column](?v.cols, i)[0];
+        val oc: *Cell   = cell(r, i);
+        i = i + 1;
+        if (record.is_baseline(o) || !oc.has) { cnt; }
+        var j: usize = 0;
+        for (j < t.len[*Column](?v.cols)) {
+            val b:  *Column = t.at[*Column](?v.cols, j)[0];
+            val bc: *Cell   = cell(r, j);
+            j = j + 1;
+            if (!record.is_baseline(b) || !bc.has) { cnt; }
+            val d: f64 = rel(oc.checksum, bc.checksum);
+            if (d > worst) { worst = d; }
+        }
+    }
+    if (worst == 0.0)   { ret "="; }
+    if (worst <= r.tol) { ret "~"; }
+    ret "!";
+}
+
+# the rows whose checksums disagree beyond their tolerance
+pub fun disagreements(v: *View) i64 {
+    var n: i64   = 0;
+    var i: usize = 0;
+    for (i < t.len[Row](?v.rows)) {
+        if (t.eq(mark(v, t.at[Row](?v.rows, i)), "!")) { n = n + 1; }
+        i = i + 1;
+    }
+    ret n;
+}
+
+# whether a run is fit to publish: every checksum agrees within tolerance,
+# every kernel is measured or declared absent, and the languages agree on what
+# each kernel is
+pub fun sound(v: *View) bool {
+    ret disagreements(v) == 0 && t.len[str](?v.lone) == 0 && t.len[str](?v.mismatched) == 0;
+}

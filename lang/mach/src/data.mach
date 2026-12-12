@@ -1,10 +1,10 @@
 # deterministic benchmark inputs, shared by every kernel
 #
-# mirrors c/kernels.c exactly: same sizes, same PRNG, same fill order. both
+# mirrors lang/c/kernels.c exactly: same sizes, same PRNG, same fill order. both
 # implementations therefore see bit-identical arrays, which is what makes the
 # reported checksums directly comparable.
 
-# working-set sizes, shared with c/bench.h
+# working-set sizes, shared with lang/c/bench.h
 pub val N_SMALL:    i64 = 65536;    # 256 KB as f32 -- L2 resident
 pub val N_BYTES:    i64 = 262144;   # 256 KB as u8
 pub val N_STREAM:   i64 = 2097152;  # 8 MB per array, 24 MB across the triad
@@ -22,7 +22,7 @@ pub val N_TREE:     i64 = 16384;   # tree nodes, 12 bytes each
 pub val N_ITEM:     i64 = 16384;   # tagged items
 pub val N_TEXT:     i64 = 262144;  # decimal text, 256 KB
 
-# a particle in array-of-structures layout; c/bench.h declares the same struct
+# a particle in array-of-structures layout; lang/c/bench.h declares the same struct
 # so the two agree on field order and stride
 pub rec Particle {
     x:  f32;
@@ -59,7 +59,7 @@ pub rec Pair {
     b: i32;
 }
 
-# a tagged value; c/bench.h declares the same cases as a kind and a union
+# a tagged value; lang/c/bench.h declares the same cases as a kind and a union
 pub tag Item: u8 {
     none;
     small: i32;
@@ -118,7 +118,7 @@ fun next_byte() u64 {
 
 # fill every input array from the fixed seed
 # ---
-# the draw order must stay in lockstep with bench_data_init in c/kernels.c
+# the draw order must stay in lockstep with bench_data_init in lang/c/kernels.c
 pub fun init() {
     rng = 0x9E3779B97F4A7C15;
 

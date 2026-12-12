@@ -1,0 +1,207 @@
+# placeholder expansion for the recipes a language manifest writes
+#
+# a placeholder is `{name}`. a plain name is one the driver sets (compiler, src,
+# work, exe, sys, arch, level, variant, version). a dotted name reads a key of
+# the manifest table it names: `{level.args}` the selected level's `args`,
+# `{variant.flags}` the variant's `flags`, `{option.std}` a `--set` value and
+# `{asm.args}` the `[asm]` table's `args`, which is empty unless --asm is on.
+# a string value is expanded in turn. an array value is a list of arguments,
+# spliced in where an argument is exactly its placeholder and refused anywhere
+# else. an unknown name is refused, so a typo in a manifest never builds quietly.
+
+use std.collections.vector.Vector;
+use std.types.bool.bool;
+use std.types.bool.false;
+use std.types.bool.true;
+use std.types.option.opt;
+use std.types.size.usize;
+use std.types.string.str;
+use std.types.string.str_len;
+use toml.lookup;
+use toml.value;
+
+use t: driver.text;
+
+# a name the driver sets, to a string
+# ---
+# name: the placeholder's name
+# text: its value
+pub rec Var {
+    name: str;
+    text: str;
+}
+
+# what a placeholder may read
+# ---
+# vars:    the names the driver sets
+# level:   the selected `[level.<name>]` table
+# variant: the selected `[variant.<id>]` table
+# asm:     the `[asm]` table when --asm is on, nil when it is off
+# options: the `--set <lang>.<name>=<value>` values for this language
+# from:    the manifest's path, named in refusals
+pub rec Scope {
+    vars:    Vector[Var];
+    level:   *value.Table;
+    variant: *value.Table;
+    asm:     *value.Table;
+    options: Vector[Var];
+    from:    str;
+}
+
+# set or replace a name the driver sets
+pub fun set(s: *Scope, name: str, text: str) {
+    var i: usize = 0;
+    for (i < t.len[Var](?s.vars)) {
+        val v: *Var = t.at[Var](?s.vars, i);
+        if (t.eq(v.name, name)) {
+            v.text = text;
+            ret;
+        }
+        i = i + 1;
+    }
+    t.push[Var](?s.vars, Var{name: name, text: text});
+}
+
+fun find_var(list: *Vector[Var], name: str) opt[str] {
+    var i: usize = 0;
+    for (i < t.len[Var](list)) {
+        val v: *Var = t.at[Var](list, i);
+        if (t.eq(v.name, name)) { ret opt[str].some{v.text}; }
+        i = i + 1;
+    }
+    ret opt[str].none{};
+}
+
+# what a placeholder names: a string, a list, or nothing
+# ---
+# none:  the name is unknown
+# text:  a string, not yet expanded
+# list:  an array of strings, not yet expanded
+# empty: a list with no elements, as `{asm.args}` with --asm off
+tag Found: u8 {
+    none;
+    text: str;
+    list: *value.Array;
+    empty;
+}
+
+fun from_value(v: opt[*value.Value]) Found {
+    if (sel v.none) { ret Found.none{}; }
+    val x: *value.Value = v.some;
+    if (x.tag == value.TYPE_STRING) { ret Found.text{x.data.string}; }
+    if (x.tag == value.TYPE_ARRAY)  { ret Found.list{?x.data.array}; }
+    ret Found.none{};
+}
+
+fun starts(s: str, prefix: str) bool {
+    var i: usize = 0;
+    for (prefix[i] != 0) {
+        if (s[i] != prefix[i]) { ret false; }
+        i = i + 1;
+    }
+    ret true;
+}
+
+fun lookup_name(s: *Scope, name: str) Found {
+    if (starts(name, "level.")) {
+        if (s.level == nil) { ret Found.none{}; }
+        ret from_value(lookup.get(s.level, ?name[6]));
+    }
+    if (starts(name, "variant.")) {
+        if (s.variant == nil) { ret Found.none{}; }
+        ret from_value(lookup.get(s.variant, ?name[8]));
+    }
+    if (starts(name, "asm.")) {
+        if (s.asm == nil) { ret Found.empty{}; }
+        val got: Found = from_value(lookup.get(s.asm, ?name[4]));
+        if (sel got.none) { ret Found.empty{}; }
+        ret got;
+    }
+    if (starts(name, "option.")) {
+        val o: opt[str] = find_var(?s.options, ?name[7]);
+        if (sel o.none) { ret Found.none{}; }
+        ret Found.text{o.some};
+    }
+    val v: opt[str] = find_var(?s.vars, name);
+    if (sel v.none) { ret Found.none{}; }
+    ret Found.text{v.some};
+}
+
+# the placeholder an argument is exactly, or nil when it is anything else
+fun whole(arg: str) str {
+    val n: usize = str_len(arg);
+    if (n < 3 || arg[0] != '{' || arg[n - 1] != '}') { ret nil; }
+    var i: usize = 1;
+    for (i < n - 1) {
+        if (arg[i] == '{' || arg[i] == '}') { ret nil; }
+        i = i + 1;
+    }
+    ret t.slice(arg, 1, n - 2);
+}
+
+fun refuse_unknown(s: *Scope, name: str) {
+    t.die(t.f("{}: no value for placeholder {{{}}}", s.from, name));
+}
+
+# a string with every placeholder in it replaced
+# ---
+# s:   what placeholders read
+# src: the string as the manifest writes it
+# ret: the expanded string
+pub fun text(s: *Scope, src: str) str {
+    val b: *t.Buf = t.buf();
+    var i: usize  = 0;
+    for (src[i] != 0) {
+        if (src[i] != '{') {
+            var one: [2]u8;
+            one[0] = src[i];
+            one[1] = 0;
+            t.put(b, ?one[0]);
+            i = i + 1;
+            cnt;
+        }
+        var j: usize = i + 1;
+        for (src[j] != 0 && src[j] != '}') { j = j + 1; }
+        if (src[j] == 0) { t.die(t.f("{}: unclosed placeholder in \"{}\"", s.from, src)); }
+        val name: str   = t.slice(src, i + 1, j - i - 1);
+        val got:  Found = lookup_name(s, name);
+        if (sel got.none) { refuse_unknown(s, name); }
+        or (sel got.text) { t.put(b, text(s, got.text)); }
+        or                { t.die(t.f("{}: list {{{}}} inside \"{}\"; a list stands alone as an argument", s.from, name, src)); }
+        i = j + 1;
+    }
+    ret t.text(b);
+}
+
+# a whole argument list with placeholders expanded and lists spliced in
+# ---
+# s:    what placeholders read
+# argv: the list as the manifest writes it
+# ret:  the arguments
+pub fun args(s: *Scope, argv: *value.Array) Vector[str] {
+    var out: Vector[str] = t.list[str]();
+    append(s, argv, ?out);
+    ret out;
+}
+
+fun append(s: *Scope, argv: *value.Array, out: *Vector[str]) {
+    var i: usize = 0;
+    for (i < lookup.array_len(argv)) {
+        val item: opt[*value.Value] = lookup.array_get(argv, i);
+        i = i + 1;
+        if (sel item.none) { cnt; }
+        val v: *value.Value = item.some;
+        if (v.tag != value.TYPE_STRING) { t.die(t.f("{}: a command argument that is not a string", s.from)); }
+        val name: str = whole(v.data.string);
+        if (name != nil) {
+            val got: Found = lookup_name(s, name);
+            if (sel got.none) { refuse_unknown(s, name); }
+            or (sel got.list) {
+                append(s, got.list, out);
+                cnt;
+            }
+            or (sel got.empty) { cnt; }
+        }
+        t.push[str](out, text(s, v.data.string));
+    }
+}

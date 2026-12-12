@@ -10,7 +10,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-// working-set sizes, shared with src/data.mach
+// working-set sizes, shared with lang/mach/src/data.mach
 #define N_SMALL 65536   // 256 KB as f32 -- L2 resident
 #define N_BYTES 262144  // 256 KB as u8
 #define N_STREAM 2097152 // 8 MB per array, 24 MB working set across the triad
@@ -112,16 +112,16 @@ typedef double (*kernel_fn)(void);
 //
 // group is the table section the kernel is reported under.
 //
-// basis says what the row compares: "like" is the same statements on both
-// sides, "idiom" is each language's ordinary way of writing the thing where
-// the two do not share one. only "like" rows enter the overall geomean.
+// tier says what the row measures: "codegen" is the same statements in every
+// language, "workload" is each language's ordinary way of writing the thing.
+// see doc/languages.md.
 typedef struct {
     const char *name;
     kernel_fn fn;
     int iters; // inner invocations per timed rep
     double tol;
     const char *group;
-    const char *basis;
+    const char *tier;
 } kernel;
 
 extern const kernel kernels[];

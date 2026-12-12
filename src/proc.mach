@@ -1,0 +1,209 @@
+# child processes and the files the driver reads and writes
+
+use A: std.allocator;
+use std.collections.vector;
+use std.collections.vector.Vector;
+use fs:       std.filesystem;
+use io_error: std.io.error;
+use std.io.handle;
+use std.process.env;
+use std.process.exec;
+use std.system.os;
+use std.types.bool.bool;
+use std.types.bool.false;
+use std.types.bool.true;
+use std.types.error.err;
+use std.types.option.opt;
+use std.types.path;
+use std.types.path.Path;
+use std.types.result.res;
+use std.types.size.usize;
+use std.types.string.OwnedString;
+use std.types.string.str;
+use std.types.string.str_index_char;
+use std.types.string.str_len;
+
+use driver.expand.Var;
+use t: driver.text;
+
+# the path a program name runs from: a pathed name as given, a bare one found
+# on PATH, or nil when it is on no directory of PATH
+pub fun resolve(name: str) str {
+    val got: res[str, exec.Error] = exec.resolve(?t.a, name);
+    if (sel got.err) { ret nil; }
+    ret got.ok;
+}
+
+# the environment a child gets: this process's own with `extra` laid over it
+fun environment(extra: *Vector[Var]) os.Environment {
+    if (t.len[Var](extra) == 0) { ret os.Environment.inherit{}; }
+    val listed: res[Vector[env.Listed], env.EnvError] = env.environ(?t.a);
+    if (sel listed.err) { t.die("cannot read the environment to pass it on"); }
+    var entries: Vector[str] = t.list[str]();
+    var i:       usize       = 0;
+    for (i < t.len[env.Listed](?listed.ok)) {
+        val e: *env.Listed = t.at[env.Listed](?listed.ok, i);
+        i = i + 1;
+        if (!sel e.variable) { cnt; }
+        val entry: str        = e.variable;
+        val eq:    opt[usize] = str_index_char(entry, '=');
+        if (sel eq.none) { cnt; }
+        var replaced: bool  = false;
+        var j:        usize = 0;
+        for (j < t.len[Var](extra)) {
+            val name: str = t.at[Var](extra, j).name;
+            if (str_len(name) == eq.some && t.eq(t.slice(entry, 0, eq.some), name)) { replaced = true; }
+            j = j + 1;
+        }
+        if (!replaced) { t.push[str](?entries, entry); }
+    }
+    var k: usize = 0;
+    for (k < t.len[Var](extra)) {
+        val v: *Var = t.at[Var](extra, k);
+        t.push[str](?entries, t.f("{}={}", v.name, v.text));
+        k = k + 1;
+    }
+    t.push[str](?entries, nil);
+    ret os.Environment.given{t.at[str](?entries, 0)};
+}
+
+# the argument vector a spawn takes, nil-terminated
+fun argv_of(args: *Vector[str]) **u8 {
+    var out: Vector[str] = t.list[str]();
+    var i:   usize       = 0;
+    for (i < t.len[str](args)) {
+        t.push[str](?out, t.at[str](args, i)[0]);
+        i = i + 1;
+    }
+    t.push[str](?out, nil);
+    ret t.at[str](?out, 0);
+}
+
+# a command line as a person would retype it, for refusals
+pub fun show(args: *Vector[str]) str {
+    val b: *t.Buf = t.buf();
+    var i: usize  = 0;
+    for (i < t.len[str](args)) {
+        if (i > 0) { t.put(b, " "); }
+        t.put(b, t.at[str](args, i)[0]);
+        i = i + 1;
+    }
+    ret t.text(b);
+}
+
+# run a command to its end and give its exit code, or -1 when it did not exit
+# normally
+# ---
+# args:  the program, already resolved, then its arguments
+# extra: environment variables laid over this process's own
+# out:   handle for its stdout, or os.INVALID_HANDLE to inherit
+pub fun run(args: *Vector[str], extra: *Vector[Var], out: usize) i64 {
+    var options: exec.SpawnOptions = exec.spawn_options();
+    options.stdout = out;
+    val program: str                         = t.at[str](args, 0)[0];
+    val child:   res[exec.Child, exec.Error] = exec.spawn_with_options(program, argv_of(args), environment(extra), options);
+    if (sel child.err) { t.die(t.f("cannot start {}: {}", program, exec.error_message(child.err))); }
+    val status: res[exec.ExitStatus, exec.Error] = exec.wait(child.ok);
+    if (sel status.err)          { t.die(t.f("lost {}: {}", program, exec.error_message(status.err))); }
+    if (!exec.exited(status.ok)) { ret -1; }
+    ret exec.code(status.ok)::i64;
+}
+
+# run a command with its stdout written to a file, and give its exit code
+pub fun run_to(args: *Vector[str], extra: *Vector[Var], file: Path) i64 {
+    val made: res[fs.File, io_error.Error] = fs.create(file, 0o644);
+    if (sel made.err) { t.die(t.f("cannot create {}: {}", file, io_error.kind_name(made.err.kind))); }
+    var f: fs.File = made.ok;
+    fin { fs.close(?f); }
+    ret run(args, extra, f.handle.value);
+}
+
+# run a command whose stdout the driver keeps out of its own: a build's chatter
+# goes to stderr, so stdout holds only what the driver itself reports
+pub fun run_quiet(args: *Vector[str], extra: *Vector[Var]) i64 {
+    ret run(args, extra, os.stderr());
+}
+
+# the whole of a file, or nil when it cannot be read
+pub fun read(file: Path) str {
+    val got: res[str, fs.FsError] = fs.read_string(?t.a, file);
+    if (sel got.err) { ret nil; }
+    ret got.ok;
+}
+
+# write a whole file, ending the run when it cannot be written
+pub fun write(file: Path, data: str) {
+    val wrote: err[fs.FsError] = fs.write_bytes(file, data, str_len(data), 0o644);
+    if (sel wrote.err) { t.die(t.f("cannot write {}", file)); }
+}
+
+# whether a path names anything
+pub fun exists(p: Path) bool {
+    val got: res[bool, io_error.Error] = fs.exists(p);
+    if (sel got.err) { ret false; }
+    ret got.ok;
+}
+
+# make a directory and its parents
+pub fun mkdir(p: Path) {
+    val made: err[fs.FsError] = fs.create_dir_all(?t.a, p, 0o755);
+    if (sel made.err) { t.die(t.f("cannot create directory {}", p)); }
+}
+
+# two paths joined with the host's separator
+pub fun join(left: Path, right: Path) Path {
+    val got: res[Path, A.Error] = path.join(?t.a, left, right);
+    if (sel got.err) { t.oom(); }
+    ret got.ok;
+}
+
+# the directory the driver runs in
+pub fun cwd() Path {
+    val got: res[OwnedString, env.EnvError] = env.current_dir(?t.a);
+    if (sel got.err) { t.die("cannot read the working directory"); }
+    ret got.ok.data;
+}
+
+# the names in a directory, nil names left out
+pub fun list_dir(p: Path) Vector[str] {
+    var out: Vector[str]                        = t.list[str]();
+    val got: res[Vector[fs.Listed], fs.FsError] = fs.read_dir(?t.a, p);
+    if (sel got.err) { ret out; }
+    var i: usize = 0;
+    for (i < t.len[fs.Listed](?got.ok)) {
+        val e: *fs.Listed = t.at[fs.Listed](?got.ok, i);
+        if (sel e.name) { t.push[str](?out, e.name); }
+        i = i + 1;
+    }
+    ret out;
+}
+
+# whether a path is a directory
+pub fun is_dir(p: Path) bool {
+    val got: res[bool, io_error.Error] = fs.is_dir(p);
+    if (sel got.err) { ret false; }
+    ret got.ok;
+}
+
+# copy a file or a directory tree from one path to another, overwriting
+pub fun copy_tree(from: Path, to: Path) {
+    if (!is_dir(from)) {
+        val got: res[Vector[u8], fs.FsError] = fs.read_bytes(?t.a, from);
+        if (sel got.err) { t.die(t.f("cannot read {}", from)); }
+        var bytes: Vector[u8] = got.ok;
+        val n:     usize      = t.len[u8](?bytes);
+        var p:     *u8        = nil;
+        if (n > 0) { p = t.at[u8](?bytes, 0); }
+        val wrote: err[fs.FsError] = fs.write_bytes(to, p, n, 0o644);
+        if (sel wrote.err) { t.die(t.f("cannot write {}", to)); }
+        ret;
+    }
+    mkdir(to);
+    var names: Vector[str] = list_dir(from);
+    var i:     usize       = 0;
+    for (i < t.len[str](?names)) {
+        val name: str = t.at[str](?names, i)[0];
+        copy_tree(join(from, name), join(to, name));
+        i = i + 1;
+    }
+}

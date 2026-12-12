@@ -1,0 +1,66 @@
+# C, the baseline every ratio is taken against. see doc/languages.md for the
+# contract this file fills in.
+
+[lang]
+title = "C"
+role = "baseline"
+
+[compiler]
+env = "CC"
+probe = ["cc", "clang", "gcc"]
+version = ["{compiler}", "--version"]
+
+# kernels and harness stay separate translation units, and no LTO, so the
+# timing loop cannot inline through a kernel or hoist it out of the loop.
+# every function starts on a 64-byte boundary, as every kernel function does on
+# the mach side, so where a kernel lands does not depend on the code ahead of it
+[build]
+run = [
+    ["{compiler}", "-std=c11", "-Wall", "-Wextra", "-falign-functions=64", "{level.args}", "{variant.flags}", "-c", "{src}/kernels.c", "-o", "{work}/kernels.o"],
+    ["{compiler}", "-std=c11", "-Wall", "-Wextra", "-falign-functions=64", "{level.args}", "{variant.flags}", "-c", "{src}/bench.c", "-o", "{work}/bench.o"],
+    ["{compiler}", "{work}/kernels.o", "{work}/bench.o", "-o", "{work}/bench{exe}"],
+]
+exe = "{work}/bench{exe}"
+
+[asm]
+run = [
+    ["{compiler}", "-std=c11", "-Wall", "-Wextra", "-falign-functions=64", "{level.args}", "{variant.flags}", "-S", "{src}/kernels.c", "-o", "{work}/kernels.s"],
+]
+out = "{work}/kernels.s"
+
+# the baseline level names no -march, matching the mach target, which names no
+# `ext` and so builds for the architecture's baseline (SSE2 on x86-64)
+[level.baseline]
+args = []
+
+[level.x86-64-v2]
+args = ["-march=x86-64-v2"]
+
+[level.x86-64-v3]
+args = ["-march=x86-64-v3"]
+
+[level.x86-64-v4]
+args = ["-march=x86-64-v4"]
+
+[variant.O2]
+label = "cc -O2"
+flags = ["-O2"]
+
+# the like-for-like optimizing baseline, so the one every ratio is drawn against
+[variant.O3]
+label = "cc -O3"
+flags = ["-O3"]
+reference = true
+
+# the host's whole ISA, not the baseline: the ceiling, not a like-for-like number
+[variant.native]
+label = "cc native"
+flags = ["-O3", "-march=native"]
+when = "native"
+
+# reassociation allowed, compared only against a reassociating build of each
+# other language
+[variant.fast]
+label = "cc fast"
+flags = ["-O3", "-ffast-math"]
+when = "fast-math"

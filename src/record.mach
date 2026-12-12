@@ -1,0 +1,134 @@
+# results: one record per kernel, host, language and variant
+#
+# a run is one interleaved pass of every selected binary on one host. ratios
+# are only taken between records of the same run, since only those binaries
+# shared the machine's conditions. a column is one language variant inside a
+# run; every record points at its column, and every column at its run, so a
+# results file read back rebuilds the same shape the driver measured.
+
+use std.collections.vector.Vector;
+use std.types.bool.bool;
+use std.types.size.usize;
+use std.types.string.str;
+
+use driver.expand.Var;
+use t: driver.text;
+
+# the format version of results.json; bumped when a field changes meaning
+pub val SCHEMA: i64 = 1;
+
+# one interleaved run
+# ---
+# id:     names the run uniquely in a results file
+# host:   the label the run was given, a CI runner's name or the host target
+# target: the host as `<sys>-<arch>`
+# cpu:    the processor, when the caller named it
+# level:  the instruction-set level every side was built at, `baseline` or a named level
+# mode:   which variants ran: `default`, `native` or `fast-math`
+# reps:   timed repetitions per kernel inside one binary
+# rounds: interleaved passes over every binary
+pub rec Run {
+    id:     str;
+    host:   str;
+    target: str;
+    cpu:    str;
+    level:  str;
+    mode:   str;
+    reps:   i64;
+    rounds: i64;
+}
+
+# one language variant inside a run
+# ---
+# run:        the run it belongs to
+# lang:       the language's directory name under lang/
+# title:      the language's display name
+# role:       `baseline`, `subject` or `peer`
+# variant:    the variant's id in the language manifest
+# label:      its column heading
+# note:       what the variant is, in a few words
+# reference:  the baseline variant every ratio is drawn against
+# toolchain:  the compiler's own version line
+# components: further versioned parts measured with it, as mach's std
+# codegen:    it serves codegen-tier kernels
+# workload:   it serves workload-tier kernels
+pub rec Column {
+    run:        *Run;
+    lang:       str;
+    title:      str;
+    role:       str;
+    variant:    str;
+    label:      str;
+    note:       str;
+    reference:  bool;
+    toolchain:  str;
+    components: Vector[Var];
+    codegen:    bool;
+    workload:   bool;
+}
+
+# one kernel measured by one column
+# ---
+# col:      the column
+# kernel:   the kernel's name, shared by every language
+# group:    the table section the kernel is reported under
+# tier:     `workload` or `codegen`
+# absent:   the language declares it cannot express the kernel; nothing else is set
+# iters:    kernel invocations per timed repetition
+# ns:       the fastest per-invocation time across rounds, in nanoseconds
+# spread:   slowest over fastest across rounds; above 1.25 the machine was busy
+# checksum: the kernel's result, compared across languages
+# tol:      relative checksum difference the kernel permits
+pub rec Record {
+    col:      *Column;
+    kernel:   str;
+    group:    str;
+    tier:     str;
+    absent:   bool;
+    iters:    i64;
+    ns:       f64;
+    spread:   f64;
+    checksum: f64;
+    tol:      f64;
+}
+
+# everything one or more runs produced
+pub rec Results {
+    runs:    Vector[*Run];
+    cols:    Vector[*Column];
+    records: Vector[Record];
+}
+
+# an empty set of results
+pub fun results() Results {
+    ret Results{runs: t.list[*Run](), cols: t.list[*Column](), records: t.list[Record]()};
+}
+
+# whether a column belongs to the baseline language
+pub fun is_baseline(c: *Column) bool {
+    ret t.eq(c.role, "baseline");
+}
+
+# the records of one run, in the order they were made
+pub fun of_run(r: *Results, run: *Run) Vector[Record] {
+    var out: Vector[Record] = t.list[Record]();
+    var i:   usize          = 0;
+    for (i < t.len[Record](?r.records)) {
+        val rec_: *Record = t.at[Record](?r.records, i);
+        if (rec_.col.run == run) { t.push[Record](?out, @rec_); }
+        i = i + 1;
+    }
+    ret out;
+}
+
+# the columns of one run, in the order they were made
+pub fun cols_of(r: *Results, run: *Run) Vector[*Column] {
+    var out: Vector[*Column] = t.list[*Column]();
+    var i:   usize           = 0;
+    for (i < t.len[*Column](?r.cols)) {
+        val c: *Column = t.at[*Column](?r.cols, i)[0];
+        if (c.run == run) { t.push[*Column](?out, c); }
+        i = i + 1;
+    }
+    ret out;
+}
