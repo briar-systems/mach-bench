@@ -39,15 +39,18 @@ declares it absent. That is a valid result, not a failure.
 
 ## The languages
 
-C is the baseline and mach the subject. Rust, Zig and Go are peers. Each
+C is the baseline and mach the subject. C++, Rust, Zig and Go are peers. Each
 peer's `lang.toml` states its flags and the reason for each choice below. CI
 installs the same pinned toolchains on every runner (`RUST_VERSION`,
-`GO_VERSION` and `ZIG_VERSION` in `.github/workflows/ci.yml`).
+`GO_VERSION` and `ZIG_VERSION` in `.github/workflows/ci.yml`). C++ is the
+runner's own compiler of the C column's family: a run sets `CXX` to `g++`
+beside `CC=gcc` and to `clang++` beside `CC=clang`.
 
 | language | build | workload tier | codegen tier | absent |
 | --- | --- | --- | --- | --- |
 | C | `cc -O3`, no LTO | libc, checks are not a C notion | the same build | none |
 | mach | profile `release` | std, run-time index checks off, mach's default | the same build | none |
+| C++ | `c++ -std=c++20 -O3 -DNDEBUG`, CMake's release flags, no LTO | the standard library (`std::vector`, `std::unordered_map` with its default `std::hash`, `std::sort`, `std::format_to`, `std::unique_ptr`), exceptions on, `operator[]` unchecked as the standard leaves it, each library's vendor-default hardening | C's statements, which are C++'s own unchecked spelling | none: `vec_saxpy` is the GCC vector extension, which g++ and clang++ take in C++, and a C++ function already has the platform convention, so `cb_crossed` and `cb_platform` are the same code, as in C |
 | Rust | `rustc -C opt-level=3 -C codegen-units=16`, cargo's release profile written out, kernels in a crate of their own | std (`Vec`, `HashMap` with its default SipHash, `sort_by`, `write!`), bounds checks on | reads and writes through raw pointers, which is Rust's unchecked spelling | `vec_saxpy`: `std::simd` is unstable, and stable Rust has only per-architecture intrinsics |
 | Zig | `zig build-exe -O ReleaseSafe`, with `-mcpu` always named since Zig otherwise builds for the host | std, safety checks on | `@setRuntimeSafety(false)` in each kernel | none |
 | Go | `go build`, with `-gcflags=<codegen package>=-B` | std (`map`, `slices`, `fmt`), bounds checks on, `runtime.GC()` settles the collector before each timed repetition | the codegen package alone is built with `-B`, which turns its bounds checks off | `vec_saxpy`: Go has no vector type. `cb_crossed`, `cb_platform`: Go has no platform calling convention outside cgo |
@@ -68,6 +71,7 @@ instrumented default.
 | --- | --- | --- |
 | C | `malloc` | the platform's allocator |
 | mach | one `std.allocator.heap`, made before the first kernel | std's general-purpose heap |
+| C++ | the default `operator new` and the standard containers' default `std::allocator` | what a C++ program gets, which takes from the platform's `malloc` |
 | Rust | the default global allocator (`System`, the platform's `malloc`) | what a Rust program gets unless it opts into another |
 | Zig | `std.heap.smp_allocator` | std's release allocator. In ReleaseSafe, the allocator `main` is handed is the leak-checking `SafeAllocator`, a debugging aid that release code replaces |
 | Go | the runtime's allocator and collector, at the default `GOGC` | Go has no other. The harness runs `runtime.GC()` before each timed repetition and never disables collection |
@@ -76,8 +80,8 @@ No peer builds with any other instrumentation either: no race detector or
 coverage in Go, and no debug assertions or overflow checks in Rust, which
 rustc leaves off above `opt-level=0`.
 
-**Placement.** C and mach start every codegen function on a 64-byte boundary,
-and Zig does the same with `align(64)`. Stable Rust and Go have no way to align
+**Placement.** C, C++ and mach start every codegen function on a 64-byte
+boundary, and Zig does the same with `align(64)`. Stable Rust and Go have no way to align
 a function, so their codegen rows carry whatever placement the toolchain gives
 them. See [methodology.md](methodology.md).
 

@@ -1,0 +1,77 @@
+# C++, a peer. see doc/languages.md for the contract this file fills in.
+#
+# nothing is absent. the codegen kernels are lang/c/kernels.c statement for
+# statement: vec_saxpy is the GCC vector extension, which g++ and clang++ take
+# in C++, and a C++ function already has the platform convention, so
+# cb_crossed and cb_platform are the same code, as they are in C
+
+[lang]
+title = "C++"
+role = "peer"
+
+# the same compiler family as the C column: CI pairs CXX with CC, g++ with gcc
+# and clang++ with clang
+[compiler]
+env = "CXX"
+probe = ["c++", "clang++", "g++"]
+version = ["{compiler}", "--version"]
+
+# C++20 at CMake's release flags, -O3 -DNDEBUG, which are the C column's
+# reference flags, and no LTO. the harness and the codegen kernels are separate
+# translation units, and every codegen function starts on a 64-byte boundary,
+# as C's do. the workloads are ordinary C++ over the standard library:
+# std::vector, std::string, std::unordered_map with its default std::hash,
+# std::sort with a lambda, std::format_to and std::unique_ptr, with exceptions
+# and RTTI on. they index with operator[], which the standard leaves unchecked,
+# and no hardening macro is set, so each standard library runs at its vendor's
+# default. they allocate through the default operator new, which takes from
+# the platform's malloc. -fno-math-errno lets std::sqrt be the instruction, as
+# the C workloads build
+[build]
+run = [
+    ["{compiler}", "-std=c++20", "-DNDEBUG", "-Wall", "-Wextra", "-falign-functions=64", "{level.args}", "{variant.flags}", "-c", "{src}/kernels.cpp", "-o", "{work}/kernels.o"],
+    ["{compiler}", "-std=c++20", "-DNDEBUG", "-Wall", "-Wextra", "-falign-functions=64", "{level.args}", "{variant.flags}", "-c", "{src}/bench.cpp", "-o", "{work}/bench.o"],
+    ["{compiler}", "-std=c++20", "-DNDEBUG", "-Wall", "-Wextra", "-fno-math-errno", "{level.args}", "{variant.flags}",
+        "{src}/work/json_parse.cpp", "{src}/work/regex_match.cpp", "{src}/work/word_freq.cpp", "{src}/work/text_format.cpp",
+        "{src}/work/lz_compress.cpp", "{src}/work/hash_map.cpp", "{src}/work/sort_records.cpp", "{src}/work/binary_trees.cpp",
+        "{src}/work/bytecode_vm.cpp", "{src}/work/nbody.cpp", "{src}/work/ray_trace.cpp", "{src}/work/matrix_lu.cpp",
+        "{work}/kernels.o", "{work}/bench.o", "-o", "{work}/bench{exe}"],
+]
+exe = "{work}/bench{exe}"
+
+[asm]
+run = [
+    ["{compiler}", "-std=c++20", "-DNDEBUG", "-Wall", "-Wextra", "-falign-functions=64", "{level.args}", "{variant.flags}", "-S", "{src}/kernels.cpp", "-o", "{work}/kernels.s"],
+]
+out = "{work}/kernels.s"
+
+# the baseline level names no -march, the architecture's baseline, as C
+[level.baseline]
+args = []
+
+[level.x86-64-v2]
+args = ["-march=x86-64-v2"]
+
+[level.x86-64-v3]
+args = ["-march=x86-64-v3"]
+
+[level.x86-64-v4]
+args = ["-march=x86-64-v4"]
+
+[variant.O3]
+label = "c++ -O3"
+note = "-std=c++20 -O3 -DNDEBUG"
+flags = ["-O3"]
+
+# the host's whole ISA, the ceiling, as C's native variant
+[variant.native]
+label = "c++ native"
+flags = ["-O3", "-march=native"]
+when = "native"
+
+# reassociation allowed, compared only against a reassociating build of each
+# other language
+[variant.fast]
+label = "c++ fast"
+flags = ["-O3", "-ffast-math"]
+when = "fast-math"
