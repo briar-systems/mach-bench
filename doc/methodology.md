@@ -22,17 +22,22 @@ level is refused naming the table to add. The table header names the level, so
 a raised table cannot be read as a baseline one. `--isa` and `--native` are
 refused together, since `--isa` already raises every side.
 
-**Same data.** Both sides generate their inputs with the same xorshift64\*
-sequence, in the same draw order, from the same seed, so the arrays are
-bit-identical. This is what makes the checksums comparable at all. Inputs added
-later are drawn after every earlier one, so adding a kernel never moves an
-existing checksum.
+**Same data.** Every language generates its inputs with the same xorshift64\*
+sequence, in the same draw order, from the same seed, so the inputs are
+bit-identical. This is what makes the checksums comparable at all. The codegen
+kernels share one sequence, and inputs added later are drawn after every earlier
+one. Each workload seeds a sequence of its own in its own init, so adding,
+changing or removing a workload never moves another's input.
 
 **Checksums, not trust.** Every kernel returns a checksum, and the driver
 compares every language's with the baseline's. Inputs are exact multiples of 1/256, which keeps the integer
 kernels and `f64_dot` exactly order-independent, and those demand bit-identical
 results. The f32 reductions cannot be exact under reassociation, so they declare
-a tolerance next to the kernel rather than the driver special-casing them.
+a tolerance next to the kernel rather than the driver special-casing them. The
+floating-point workloads (`nbody`, `ray_trace`, `matrix_lu`) declare `1e-9`:
+they use nothing past `+ - * /` and `sqrt`, which are correctly rounded
+everywhere, but a C compiler may fuse a multiply and an add where the level has
+FMA (clang does by default), which moves the last bits.
 
 **Timing.** Each measurement is the minimum of `--reps` repetitions (default 7),
 each repetition being N back-to-back invocations, after one untimed warmup pass.
@@ -56,10 +61,13 @@ numbers from such a run as unusable and re-run idle.
 **Placement.** Where a loop lands in memory moves its time: the same
 instructions have measured a third apart at different starts inside one 64-byte
 line. All kernels share one binary per side, so without care a kernel's time
-would depend on whatever is linked ahead of it. Every kernel function, and every
-function a kernel calls, therefore starts on a 64-byte boundary on both sides
-(`#[align(64)]` in `lang/mach/src/kernels.mach`, `-falign-functions=64` for C), and adding
-or changing one kernel does not move another's code.
+would depend on whatever is linked ahead of it. Every codegen kernel function,
+and every function one calls, therefore starts on a 64-byte boundary on both
+sides (`#[align(64)]` in `lang/mach/src/kernels.mach`, `-falign-functions=64`
+for C), and adding or changing one kernel does not move another's code. The
+workloads are built as ordinary programs, with no alignment asked for: a
+workload is many functions, and how a compiler lays them out is part of what it
+measures.
 
 Two things are left to the compilers on purpose, because they are part of what a
 row measures. The loop's position inside its function is the compiler's own
@@ -68,8 +76,8 @@ and adding an array can move the ones declared after it. Treat a row that
 changes with no change to its own code or compiler as placement before anything
 else.
 
-**No cheating by the optimiser.** Kernels live in a separate translation unit
-(C) and a separate module (Mach) from the timing loop, and the C side is built
+**No cheating by the optimiser.** Kernels live in separate translation units
+(C) and separate modules (Mach) from the timing loop, and the C side is built
 without LTO, so neither compiler can inline through a kernel or hoist it out of
 the loop. Results are accumulated into a sink so they cannot be discarded as
 dead.

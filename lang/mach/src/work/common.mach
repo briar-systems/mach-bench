@@ -1,0 +1,63 @@
+# what every workload shares: the heap its allocations come from, the generator
+# it seeds for its own input, and the hash it folds its output into. a workload
+# is an ordinary mach program over std, see doc/kernels.md
+
+use A: std.allocator;
+use std.allocator.heap;
+use std.types.error.err;
+use std.types.size.usize;
+
+# the allocator every workload allocates from, one general-purpose heap
+pub var alloc: A.Allocator;
+
+var source: heap.Source;
+var region: heap.Heap;
+
+# make the heap, once, before any workload runs
+# ---
+# ret: ok, or the heap's refusal
+pub fun init() err[A.Error] {
+    heap.native_source(?source);
+    val begun: err[A.Error] = heap.init(?region, ?source, 0);
+    if (sel begun.err) { ret begun; }
+    ret heap.allocator(?alloc, ?region);
+}
+
+# the shared xorshift64* generator, one state per workload
+# ---
+# state: the generator's state, never zero
+pub rec Rng {
+    state: u64;
+}
+
+# advance a generator
+# ---
+# r:   the generator
+# ret: the next pseudo-random 64-bit value
+pub fun rand(r: *Rng) u64 {
+    var x: u64 = r.state;
+    x       = x ^ (x >> 12);
+    x       = x ^ (x << 25);
+    x       = x ^ (x >> 27);
+    r.state = x;
+    ret x * 0x2545F4914F6CDD1D;
+}
+
+# the 64-bit FNV-1a offset basis
+pub val FNV_BASIS: u64 = 0xCBF29CE484222325;
+
+# fold bytes into an FNV-1a hash
+# ---
+# h:    the hash so far
+# data: the bytes
+# len:  how many
+# ret:  the hash with the bytes folded in
+pub fun fnv1a(h: u64, data: *u8, len: usize) u64 {
+    var out: u64   = h;
+    var i:   usize = 0;
+    for (i < len) {
+        out = (out ^ data[i]::u64) * 0x100000001B3;
+        i   = i + 1;
+    }
+    ret out;
+}

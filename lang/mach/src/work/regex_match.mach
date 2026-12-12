@@ -1,0 +1,108 @@
+# regex_match: Kernighan and Pike's regular expression matcher (The Practice
+# of Programming, chapter 9) run with ten patterns over 4000 lines of text,
+# counting the lines each pattern matches. it handles c . ^ $ and *.
+# lang/c/work/regex_match.c is the C program
+
+use std.types.bool.bool;
+use std.types.bool.false;
+use std.types.bool.true;
+use std.types.string.str;
+
+use c: bench.work.common;
+
+val RX_LINES:     i64 = 4000;
+val RX_CAP:       i64 = RX_LINES * 128;
+val RX_PATTERNS:  i64 = 10;
+val RX_SYLLABLES: u64 = 20;
+
+var text:  [RX_CAP]u8;
+var lines: [RX_LINES]i32;
+
+val PATTERNS: [RX_PATTERNS]str = [RX_PATTERNS]str{
+    "the", "^qu", "ing$", "re.*st", "a.*e.*o", "x.*z", "ma*n", "^st.*er$", "o.o", "q.i"
+};
+
+val SYLLABLES: [RX_SYLLABLES]str = [RX_SYLLABLES]str{
+    "the", "qu", "ing", "a", "e", "an", "re", "st", "o", "ma",
+    "n", "is", "x", "z", "er", "in", "on", "i", "mo", "aan"
+};
+
+# build the lines, each terminated by a nul
+pub fun init() {
+    var r:   c.Rng = c.Rng{state: 0x5245474558};
+    var pos: i64   = 0;
+    var l:   i64   = 0;
+    for (l < RX_LINES) {
+        lines[l] = pos::i32;
+        val words: u64 = 4 + c.rand(?r) % 9;
+        var w:     u64 = 0;
+        for (w < words) {
+            if (w > 0) {
+                text[pos] = ' ';
+                pos       = pos + 1;
+            }
+            val syllables: u64 = 1 + c.rand(?r) % 3;
+            var k:         u64 = 0;
+            for (k < syllables) {
+                val syl: str = SYLLABLES[c.rand(?r) % RX_SYLLABLES];
+                var i:   i64 = 0;
+                for (syl[i] != 0) {
+                    text[pos] = syl[i];
+                    pos       = pos + 1;
+                    i         = i + 1;
+                }
+                k = k + 1;
+            }
+            w = w + 1;
+        }
+        text[pos] = 0;
+        pos       = pos + 1;
+        l         = l + 1;
+    }
+}
+
+fun matchstar(ch: u8, re: str, at: str) bool {
+    var t: str = at;
+    for {
+        if (matchhere(re, t)) { ret true; }
+        if (t[0] == 0)        { ret false; }
+        val here: u8 = t[0];
+        t = ?t[1];
+        if (here != ch && ch != '.') { ret false; }
+    }
+}
+
+fun matchhere(re: str, t: str) bool {
+    if (re[0] == 0)                                   { ret true; }
+    if (re[1] == '*')                                 { ret matchstar(re[0], ?re[2], t); }
+    if (re[0] == '$' && re[1] == 0)                   { ret t[0] == 0; }
+    if (t[0] != 0 && (re[0] == '.' || re[0] == t[0])) { ret matchhere(?re[1], ?t[1]); }
+    ret false;
+}
+
+fun match(re: str, at: str) bool {
+    if (re[0] == '^') { ret matchhere(?re[1], at); }
+    var t: str = at;
+    for {
+        if (matchhere(re, t)) { ret true; }
+        if (t[0] == 0)        { ret false; }
+        t = ?t[1];
+    }
+}
+
+# count each pattern's matching lines
+pub fun run() f64 {
+    var total: i64 = 0;
+    var p:     i64 = 0;
+    for (p < RX_PATTERNS) {
+        var count: i64 = 0;
+        var l:     i64 = 0;
+        for (l < RX_LINES) {
+            if (match(PATTERNS[p], ?text[lines[l]])) { count = count + 1; }
+            l = l + 1;
+        }
+        total = total + count * (p + 1);
+        p     = p + 1;
+    }
+    ret total::f64;
+}

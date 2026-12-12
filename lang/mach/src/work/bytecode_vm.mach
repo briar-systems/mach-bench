@@ -1,0 +1,221 @@
+# bytecode_vm: a stack-machine interpreter running a program that sieves the
+# primes below 30000, sums them, then counts the Collatz steps of every number
+# below 1000. mach's instruction is a tag dispatched with `sel`.
+# lang/c/work/bytecode_vm.c is the C program, with a switch over an opcode byte
+
+use A: std.allocator;
+use std.types.bool.bool;
+use std.types.result.res;
+use std.types.size.usize;
+
+use c: bench.work.common;
+
+val VM_MEM:     usize = 30000;
+val VM_COLLATZ: i64   = 1000;
+val VM_CODE:    i64   = 128;
+val VM_STACK:   i64   = 64;
+val VM_LOCALS:  i64   = 8;
+
+# one instruction. a jump's payload is its target
+tag Insn: u8 {
+    halt;
+    push:  i64;
+    load:  i64;
+    store: i64;
+    add;
+    sub;
+    mul;
+    div;
+    mod;
+    lt;
+    eq;
+    jmp: i64;
+    jz:  i64;
+    aload;
+    astore;
+}
+
+var code: [VM_CODE]Insn;
+var len:  i64 = 0;
+
+fun emit(ins: Insn) i64 {
+    code[len] = ins;
+    len       = len + 1;
+    ret len - 1;
+}
+
+fun patch(at: i64) {
+    val conditional: bool = sel code[at].jz;
+    if (conditional) { code[at] = Insn.jz{len}; }
+    or               { code[at] = Insn.jmp{len}; }
+}
+
+# assemble the program. locals: 0 i, 1 j, 2 sum, 3 x, 4 steps, 5 k
+pub fun init() {
+    len = 0;
+    emit(Insn.push{2});
+    emit(Insn.store{0});
+    val loop_i: i64 = len;
+    emit(Insn.load{0});
+    emit(Insn.push{VM_MEM::i64});
+    emit(Insn.lt{});
+    val to_sieved: i64 = emit(Insn.jz{0});
+    emit(Insn.load{0});
+    emit(Insn.aload{});
+    val to_prime:  i64 = emit(Insn.jz{0});
+    val to_next_i: i64 = emit(Insn.jmp{0});
+    patch(to_prime);
+    emit(Insn.load{2});
+    emit(Insn.load{0});
+    emit(Insn.add{});
+    emit(Insn.store{2});
+    emit(Insn.load{0});
+    emit(Insn.load{0});
+    emit(Insn.mul{});
+    emit(Insn.store{1});
+    val loop_j: i64 = len;
+    emit(Insn.load{1});
+    emit(Insn.push{VM_MEM::i64});
+    emit(Insn.lt{});
+    val to_next_i2: i64 = emit(Insn.jz{0});
+    emit(Insn.push{1});
+    emit(Insn.load{1});
+    emit(Insn.astore{});
+    emit(Insn.load{1});
+    emit(Insn.load{0});
+    emit(Insn.add{});
+    emit(Insn.store{1});
+    emit(Insn.jmp{loop_j});
+    patch(to_next_i);
+    patch(to_next_i2);
+    emit(Insn.load{0});
+    emit(Insn.push{1});
+    emit(Insn.add{});
+    emit(Insn.store{0});
+    emit(Insn.jmp{loop_i});
+    patch(to_sieved);
+    emit(Insn.push{1});
+    emit(Insn.store{5});
+    val loop_k: i64 = len;
+    emit(Insn.load{5});
+    emit(Insn.push{VM_COLLATZ});
+    emit(Insn.lt{});
+    val to_done: i64 = emit(Insn.jz{0});
+    emit(Insn.load{5});
+    emit(Insn.store{3});
+    val loop_x: i64 = len;
+    emit(Insn.load{3});
+    emit(Insn.push{1});
+    emit(Insn.eq{});
+    val to_step:   i64 = emit(Insn.jz{0});
+    val to_next_k: i64 = emit(Insn.jmp{0});
+    patch(to_step);
+    emit(Insn.load{4});
+    emit(Insn.push{1});
+    emit(Insn.add{});
+    emit(Insn.store{4});
+    emit(Insn.load{3});
+    emit(Insn.push{2});
+    emit(Insn.mod{});
+    val to_even: i64 = emit(Insn.jz{0});
+    emit(Insn.load{3});
+    emit(Insn.push{3});
+    emit(Insn.mul{});
+    emit(Insn.push{1});
+    emit(Insn.add{});
+    emit(Insn.store{3});
+    emit(Insn.jmp{loop_x});
+    patch(to_even);
+    emit(Insn.load{3});
+    emit(Insn.push{2});
+    emit(Insn.div{});
+    emit(Insn.store{3});
+    emit(Insn.jmp{loop_x});
+    patch(to_next_k);
+    emit(Insn.load{5});
+    emit(Insn.push{1});
+    emit(Insn.add{});
+    emit(Insn.store{5});
+    emit(Insn.jmp{loop_k});
+    patch(to_done);
+    emit(Insn.load{2});
+    emit(Insn.load{4});
+    emit(Insn.add{});
+    emit(Insn.halt{});
+}
+
+fun execute(program: *Insn, mem: *i64) i64 {
+    var stack:  [VM_STACK]i64;
+    var locals: [VM_LOCALS]i64;
+    var sp:     i64 = 0;
+    var pc:     i64 = 0;
+    for {
+        val ins: Insn = program[pc];
+        pc = pc + 1;
+        if (sel ins.halt) { ret stack[sp - 1]; }
+        or (sel ins.push) {
+            stack[sp] = ins.push;
+            sp        = sp + 1;
+        }
+        or (sel ins.load) {
+            stack[sp] = locals[ins.load];
+            sp        = sp + 1;
+        }
+        or (sel ins.store) {
+            sp                = sp - 1;
+            locals[ins.store] = stack[sp];
+        }
+        or (sel ins.add) {
+            sp            = sp - 1;
+            stack[sp - 1] = stack[sp - 1] + stack[sp];
+        }
+        or (sel ins.sub) {
+            sp            = sp - 1;
+            stack[sp - 1] = stack[sp - 1] - stack[sp];
+        }
+        or (sel ins.mul) {
+            sp            = sp - 1;
+            stack[sp - 1] = stack[sp - 1] * stack[sp];
+        }
+        or (sel ins.div) {
+            sp            = sp - 1;
+            stack[sp - 1] = stack[sp - 1] / stack[sp];
+        }
+        or (sel ins.mod) {
+            sp            = sp - 1;
+            stack[sp - 1] = stack[sp - 1] % stack[sp];
+        }
+        or (sel ins.lt) {
+            sp            = sp - 1;
+            stack[sp - 1] = (stack[sp - 1] < stack[sp])::i64;
+        }
+        or (sel ins.eq) {
+            sp            = sp - 1;
+            stack[sp - 1] = (stack[sp - 1] == stack[sp])::i64;
+        }
+        or (sel ins.jmp) {
+            pc = ins.jmp;
+        }
+        or (sel ins.jz) {
+            sp = sp - 1;
+            if (stack[sp] == 0) { pc = ins.jz; }
+        }
+        or (sel ins.aload) {
+            stack[sp - 1] = mem[stack[sp - 1]];
+        }
+        or (sel ins.astore) {
+            val at: i64 = stack[sp - 1];
+            mem[at] = stack[sp - 2];
+            sp      = sp - 2;
+        }
+    }
+}
+
+# run the program over zeroed memory
+pub fun run() f64 {
+    val mem: res[*i64, A.Error] = A.zallocate[i64](?c.alloc, VM_MEM);
+    if (sel mem.err) { ret -1.0; }
+    val result: i64 = execute(?code[0], mem.ok);
+    A.deallocate[i64](?c.alloc, mem.ok, VM_MEM);
+    ret result::f64;
+}

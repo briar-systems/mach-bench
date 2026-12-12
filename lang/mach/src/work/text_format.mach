@@ -1,0 +1,56 @@
+# text_format: a 20000-line report formatted into one growing buffer with the
+# language's formatted printing, zero-padded and left-aligned fields included.
+# this is std's format into a growing memory writer against libc's snprintf.
+# lang/c/work/text_format.c is the C program
+
+use std.format;
+use std.io.writer;
+use std.types.result.res;
+use std.types.size.usize;
+use std.types.string.str;
+
+use c: bench.work.common;
+
+val TF_ROWS: i64 = 20000;
+
+val NAMES: [16]str = [16]str{
+    "alder", "birch", "cedar", "dogwood", "elm", "fir", "ginkgo", "hazel",
+    "ironwood", "juniper", "kapok", "larch", "maple", "nutmeg", "oak", "poplar"
+};
+
+var names:  [TF_ROWS]i32;
+var qtys:   [TF_ROWS]i64;
+var prices: [TF_ROWS]i64;
+
+# draw the rows
+pub fun init() {
+    var r: c.Rng = c.Rng{state: 0x464F524D4154};
+    var i: i64   = 0;
+    for (i < TF_ROWS) {
+        names[i]  = (c.rand(?r) % 16)::i32;
+        qtys[i]   = (c.rand(?r) % 1000)::i64;
+        prices[i] = (c.rand(?r) % 10000000)::i64;
+        i         = i + 1;
+    }
+}
+
+# format the report
+pub fun run() f64 {
+    var mem: writer.Memory;
+    var w:   writer.Writer = writer.memory_growing(?mem, ?c.alloc);
+    var i:   i64           = 0;
+    for (i < TF_ROWS) {
+        val total: i64                            = qtys[i] * prices[i];
+        val wrote: res[usize, format.FormatError] = format.format(?w, "{:06} {:<10} qty={} total={}.{:02}\n", i,
+            NAMES[names[i]], qtys[i], total / 100, total % 100);
+        if (sel wrote.err) {
+            writer.memory_dnit(?mem);
+            ret -1.0;
+        }
+        i = i + 1;
+    }
+    val h:   u64 = c.fnv1a(c.FNV_BASIS, mem.buf, mem.len);
+    val out: f64 = mem.len::f64 + (h % 1000003)::f64;
+    writer.memory_dnit(?mem);
+    ret out;
+}

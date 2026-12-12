@@ -11,9 +11,10 @@ rather than a flag. Every axis below admits it.
 
 ## What a language provides
 
-1. **Kernels.** The kernel set lives in `lang/c/kernels.c` and is listed in
-   [kernels.md](kernels.md). A language either ports a kernel under the same
-   name or declares it absent.
+1. **Kernels.** The kernel set is listed in [kernels.md](kernels.md), with the
+   C baseline's codegen kernels in `lang/c/kernels.c` and its workloads in
+   `lang/c/work/`. A language either ports a kernel under the same name or
+   declares it absent. Every language ports every workload.
 2. **A harness.** This is a program that runs every kernel and speaks the result
    protocol below.
 3. **A manifest.** `lang.toml` says how to find the compiler, how to build the
@@ -23,8 +24,12 @@ rather than a flag. Every axis below admits it.
 
 Every kernel belongs to one tier.
 
-- **`workload`**: each language's own way of doing the job, at its standard
-  release settings with its safety defaults on. This is the headline number.
+- **`workload`**: a real program, written the way each language means it to
+  be written, at its standard release settings with its safety defaults on.
+  It uses the language's standard library where an idiomatic program would, so
+  the library is part of what it measures. This is the headline number. mach's
+  release profile leaves its run-time index checks off, which is its default,
+  so mach measures that way.
 - **`codegen`**: the same statements in every language, with checks off where
   the language allows. It measures code generation distance and is
   reported apart from the headline.
@@ -64,8 +69,13 @@ What the timed region may contain:
   the like are part of what the language costs, and are not switched off for a
   workload kernel. A harness may settle its runtime before a timed repetition,
   for example by calling `runtime.GC()` in Go, but may not disable it.
-- **No allocation in a kernel** unless the kernel is about allocation. A kernel
-  that must allocate says so in its comment, and every port allocates alike.
+- **No allocation in a codegen kernel** unless the kernel is about allocation.
+  A workload allocates as the program would, through the language's own
+  allocator, and says what it allocates in its comment. A workload starts each
+  call from its input and frees what it made before it returns, so every call
+  does the same work.
+- **Every input made before the clock starts.** Each workload builds its input
+  in an init the harness runs once, from a seed of its own.
 - **A result the optimiser must keep.** The harness accumulates every call's
   result into a sink it cannot prove unused, and the kernels sit in a separate
   compilation unit from the timing loop wherever the language allows.

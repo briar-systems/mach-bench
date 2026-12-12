@@ -1,0 +1,88 @@
+# binary_trees: the benchmarks game's binary-trees at depth 12, every node its
+# own allocation from std's heap. a stretch tree, a long-lived tree, then many
+# short-lived trees of each even depth, built bottom up, checked, and freed.
+# lang/c/work/binary_trees.c is the C program
+
+use A: std.allocator;
+use std.types.result.res;
+
+use c: bench.work.common;
+
+val BT_MIN_DEPTH: i64 = 4;
+val BT_MAX_DEPTH: i64 = 12;
+
+# a node; a leaf has neither child
+rec Node {
+    left:  *Node;
+    right: *Node;
+}
+
+# nothing to draw
+pub fun init() {}
+
+fun release(n: *Node) {
+    if (n.left != nil) {
+        release(n.left);
+        release(n.right);
+    }
+    A.deallocate[Node](?c.alloc, n, 1);
+}
+
+fun build(depth: i64) res[*Node, A.Error] {
+    val got: res[*Node, A.Error] = A.allocate[Node](?c.alloc, 1);
+    if (sel got.err) { ret got; }
+    val n: *Node = got.ok;
+    n.left  = nil;
+    n.right = nil;
+    if (depth > 0) {
+        val left: res[*Node, A.Error] = build(depth - 1);
+        if (sel left.err) {
+            release(n);
+            ret left;
+        }
+        val right: res[*Node, A.Error] = build(depth - 1);
+        if (sel right.err) {
+            release(left.ok);
+            release(n);
+            ret right;
+        }
+        n.left  = left.ok;
+        n.right = right.ok;
+    }
+    ret res[*Node, A.Error].ok{n};
+}
+
+fun check(n: *Node) i64 {
+    if (n.left == nil) { ret 1; }
+    ret 1 + check(n.left) + check(n.right);
+}
+
+fun once(depth: i64) i64 {
+    val t: res[*Node, A.Error] = build(depth);
+    if (sel t.err) { ret -1; }
+    val count: i64 = check(t.ok);
+    release(t.ok);
+    ret count;
+}
+
+# the whole program
+pub fun run() f64 {
+    var total:      i64                 = once(BT_MAX_DEPTH + 1);
+    val long_lived: res[*Node, A.Error] = build(BT_MAX_DEPTH);
+    if (sel long_lived.err) { ret -1.0; }
+    var depth: i64 = BT_MIN_DEPTH;
+    for (depth <= BT_MAX_DEPTH) {
+        val iterations: i64 = 1 << (BT_MAX_DEPTH - depth + BT_MIN_DEPTH);
+        var sum:        i64 = 0;
+        var i:          i64 = 0;
+        for (i < iterations) {
+            sum = sum + once(depth);
+            i   = i + 1;
+        }
+        total = total + sum * depth;
+        depth = depth + 2;
+    }
+    total = total + check(long_lived.ok);
+    release(long_lived.ok);
+    ret total::f64;
+}
