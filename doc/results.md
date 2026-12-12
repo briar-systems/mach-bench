@@ -40,13 +40,27 @@ committed: the pin in `lang/mach/mach.toml` is what a local run and CI build
 against, not what a release measures. Every host of one run measures the same
 two versions, and each mach record names them in `toolchain` and `components`.
 
-A code release, a `v*` tag such as `v0.8.1` pushed for new kernels or
-languages, publishes its results on its own tag. A run that measures a newer
-mach or std with the same code publishes on main's head under semver build
-metadata naming both, as `v0.8.1+mach.8.2.0.std.10.10.0`, titled with the
-versions measured. Either kind attaches `results.json` and `summary.md`, and
-the newest is the latest release, which is what
-[machlang.org/performance](https://machlang.org/performance) draws.
+Two things start a run:
+
+- A code release, a `v*` tag such as `v0.8.1` pushed for new kernels or
+  languages, always runs and publishes on its own tag.
+- A release of mach or mach-std. The last step of each one's `cd.yml`, once
+  the release has published, dispatches this repository's `cd.yml` on main.
+  The dispatch carries no versions. The run resolves the newest itself and
+  compares them with the versions the latest release's `results.json`
+  measured. When both match it stops after a few seconds. Otherwise it runs
+  the suite on every host and publishes on main's head under semver build
+  metadata naming both versions, as `v0.8.1+mach.8.2.0.std.10.10.0`, titled
+  with the versions measured. A dispatch by hand from the Actions tab does the
+  same.
+
+Two dispatched runs never overlap, nor do two runs of one tag, and a dispatch
+never cancels a code release. A release that lands mid-run is picked
+up by its own dispatch once the run ends. Either kind attaches `results.json`
+and `summary.md`, and the newest is the latest release, which is what
+[machlang.org/performance](https://machlang.org/performance) draws. A
+dispatched run that finishes after a code release of newer code still
+publishes, but leaves that code release latest.
 
 ## Rendering
 
