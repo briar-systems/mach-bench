@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-12
+
+### Added
+- Rust, Zig and Go are measured beside C and mach as peers. Each sits in
+  `lang/<name>/` with all twelve workloads and the codegen kernels it can
+  write as the same statements (#66).
+  - Rust builds with rustc at cargo's release settings. Its codegen kernels
+    go through raw pointers.
+  - Zig builds with ReleaseSafe, its release mode that keeps safety on. Its
+    codegen kernels turn safety off with `@setRuntimeSafety(false)`.
+  - Go builds with `go build`, and only its codegen package is built with
+    `-B`.
+  - Absent: `vec_saxpy` in Rust and Go, and `cb_crossed` and `cb_platform`
+    in Go. doc/languages.md gives each language's settings and the reason for
+    each absence.
+- CI and CD install Rust 1.96.0, Go 1.27.4 and Zig 0.17.1 on every runner.
+  The suite names every language, so a missing toolchain fails the run (#66).
+
+### Fixed
+- The driver refuses a harness that reports a 0 ns repetition, which used to
+  produce an `inf` spread and an invalid results file (#66).
+
 ## [0.7.0] - 2026-12-12
 
 ### Added
