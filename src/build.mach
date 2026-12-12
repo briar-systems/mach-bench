@@ -1,0 +1,172 @@
+# building every selected variant from its language's recipes
+
+use std.collections.vector.Vector;
+use std.print;
+use std.types.bool.bool;
+use std.types.bool.false;
+use std.types.bool.true;
+use std.types.option.opt;
+use std.types.result.res;
+use std.types.size.usize;
+use std.types.string.str;
+use toml.error.TomlError;
+use toml.lookup;
+use toml.parse;
+use toml.value;
+
+use driver.expand;
+use driver.expand.Var;
+use driver.lang;
+use driver.lang.Choice;
+use driver.lang.Lang;
+use driver.lang.Variant;
+use driver.proc;
+use t: driver.text;
+
+# the env tables of the level and the variant, expanded, the variant's last
+fun env_of(s: *expand.Scope) Vector[Var] {
+    var out: Vector[Var] = t.list[Var]();
+    add_env(s, s.level, ?out);
+    add_env(s, s.variant, ?out);
+    ret out;
+}
+
+fun add_env(s: *expand.Scope, tbl: *value.Table, out: *Vector[Var]) {
+    if (tbl == nil) { ret; }
+    val env: opt[*value.Table] = lookup.get_table(tbl, "env");
+    if (sel env.none) { ret; }
+    var i: usize = 0;
+    for (i < lookup.table_len(env.some)) {
+        val k: opt[str]          = lookup.table_key(env.some, i);
+        val v: opt[*value.Value] = lookup.table_value(env.some, i);
+        i = i + 1;
+        if (sel k.none)                      { cnt; }
+        if (sel v.none)                      { cnt; }
+        if (v.some.tag != value.TYPE_STRING) { t.die(t.f("{}: env {} is not a string", s.from, k.some)); }
+        t.push[Var](out, Var{name: k.some, text: expand.text(s, v.some.data.string)});
+    }
+}
+
+# run every command of an array of commands, ending the run on a failure
+fun run_all(s: *expand.Scope, cmds: *value.Array) {
+    var extra: Vector[Var] = env_of(s);
+    var i:     usize       = 0;
+    for (i < lookup.array_len(cmds)) {
+        val c: opt[*value.Value] = lookup.array_get(cmds, i);
+        i = i + 1;
+        if (sel c.none)                     { cnt; }
+        if (c.some.tag != value.TYPE_ARRAY) { t.die(t.f("{}: a command that is not an array of arguments", s.from)); }
+        var argv: Vector[str] = expand.args(s, ?c.some.data.array);
+        if (t.len[str](?argv) == 0) { cnt; }
+        val code: i64 = proc.run_quiet(?argv, ?extra);
+        if (code != 0) { t.die(t.f("{} exited with {}", proc.show(?argv), code)); }
+    }
+}
+
+fun commands(l: *Lang, path: str) opt[*value.Array] {
+    ret lookup.get_array(?l.doc, path);
+}
+
+# get a language ready to build: stage a copy when an option asks for one,
+# apply its options, and run its prepare step when what it guards is missing
+pub fun prepare(l: *Lang, c: *Choice) {
+    var staged: bool  = false;
+    var i:      usize = 0;
+    for (i < t.len[Var](?l.options)) {
+        val o: *Var = t.at[Var](?l.options, i);
+        i = i + 1;
+        var entries: Vector[str]       = t.list[str]();
+        val st:      opt[*value.Array] = lookup.get_array(?l.doc, t.f("option.{}.stage", o.name));
+        if (sel st.none) { cnt; }
+        if (staged)      { cnt; }
+        staged = true;
+        val stage: str   = proc.join(l.work, "stage");
+        var k:     usize = 0;
+        for (k < lookup.array_len(st.some)) {
+            val e: opt[*value.Value] = lookup.array_get(st.some, k);
+            k = k + 1;
+            if (sel e.none)                      { cnt; }
+            if (e.some.tag != value.TYPE_STRING) { t.die(t.f("{}: option.{}.stage holds a name that is not a string", l.manifest, o.name)); }
+            proc.mkdir(stage);
+            proc.copy_tree(proc.join(l.dir, e.some.data.string), proc.join(stage, e.some.data.string));
+        }
+        l.src = stage;
+    }
+    var j: usize = 0;
+    for (j < t.len[Var](?l.options)) {
+        val o: *Var = t.at[Var](?l.options, j);
+        j = j + 1;
+        val cmds: opt[*value.Array] = commands(l, t.f("option.{}.run", o.name));
+        if (sel cmds.none) { cnt; }
+        var s: expand.Scope = lang.scope(l, c);
+        run_all(?s, cmds.some);
+    }
+    val run: opt[*value.Array] = commands(l, "prepare.run");
+    if (sel run.none) { ret; }
+    var s:      expand.Scope = lang.scope(l, c);
+    val unless: opt[str]     = lookup.get_str(?l.doc, "prepare.unless");
+    if (sel unless.some) {
+        if (proc.exists(expand.text(?s, unless.some))) { ret; }
+    }
+    run_all(?s, run.some);
+}
+
+# build one variant and find its binary
+pub fun variant(v: *Variant, c: *Choice) {
+    val l: *Lang = v.lang;
+    proc.mkdir(v.work);
+    var s:    expand.Scope      = lang.variant_scope(v, c);
+    val cmds: opt[*value.Array] = commands(l, "build.run");
+    if (sel cmds.none) { t.die(t.f("{}: no build.run commands", l.manifest)); }
+    run_all(?s, cmds.some);
+    val exe: opt[str] = lookup.get_str(?l.doc, "build.exe");
+    if (sel exe.none) { t.die(t.f("{}: no build.exe path", l.manifest)); }
+    v.exe = expand.text(?s, exe.some);
+    if (!proc.exists(v.exe)) { t.die(t.f("{} built no binary at {}", l.manifest, v.exe)); }
+    if (c.asm) {
+        val asm_cmds: opt[*value.Array] = commands(l, "asm.run");
+        if (sel asm_cmds.some) { run_all(?s, asm_cmds.some); }
+    }
+}
+
+# where a variant's assembly listing is, or nil when its language names none
+pub fun listing(v: *Variant, c: *Choice) str {
+    var s:   expand.Scope = lang.variant_scope(v, c);
+    val out: opt[str]     = lookup.get_str(?v.lang.doc, "asm.out");
+    if (sel out.none) { ret nil; }
+    ret expand.text(?s, out.some);
+}
+
+# read the versions of the parts a language declares under [component], once
+# its build has realized them
+pub fun components(l: *Lang, c: *Choice) {
+    val tbl: opt[*value.Table] = lookup.get_table(?l.doc, "component");
+    if (sel tbl.none) { ret; }
+    var s: expand.Scope = lang.scope(l, c);
+    var i: usize        = 0;
+    for (i < lookup.table_len(tbl.some)) {
+        val name: opt[str]          = lookup.table_key(tbl.some, i);
+        val v:    opt[*value.Value] = lookup.table_value(tbl.some, i);
+        i = i + 1;
+        if (sel name.none)                  { cnt; }
+        if (sel v.none)                     { cnt; }
+        if (v.some.tag != value.TYPE_TABLE) { cnt; }
+        val ct:   *value.Table = ?v.some.data.table;
+        val file: opt[str]     = lookup.get_str(ct, "file");
+        val key:  opt[str]     = lookup.get_str(ct, "key");
+        if (sel file.none) { t.die(t.f("{}: component.{} needs file and key", l.manifest, name.some)); }
+        if (sel key.none)  { t.die(t.f("{}: component.{} needs file and key", l.manifest, name.some)); }
+        var found: str = "unknown";
+        val path:  str = expand.text(?s, file.some);
+        val text:  str = proc.read(path);
+        if (text != nil) {
+            val parsed: res[value.Table, TomlError] = parse.parse(?t.a, text);
+            if (sel parsed.ok) {
+                var doc: value.Table = parsed.ok;
+                val got: opt[str]    = lookup.get_str(?doc, key.some);
+                if (sel got.some) { found = got.some; }
+            }
+        }
+        t.push[Var](?l.components, Var{name: name.some, text: found});
+    }
+}

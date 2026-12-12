@@ -1,0 +1,426 @@
+# the language contract: lang/<name>/lang.toml read into languages and the
+# variants a run selects from them
+#
+# the driver knows no language by name. everything it does for one, finding
+# its compiler, building it, and choosing its columns, comes from the
+# manifest, as doc/languages.md describes.
+
+use std.collections.sort;
+use std.collections.vector.Vector;
+use std.process.env;
+use std.types.bool.bool;
+use std.types.bool.false;
+use std.types.bool.true;
+use std.types.option.opt;
+use std.types.result.res;
+use std.types.size.usize;
+use std.types.string.OwnedString;
+use std.types.string.str;
+use std.types.string.str_compare;
+use std.types.string.str_len;
+use toml.error.TomlError;
+use toml.lookup;
+use toml.parse;
+use toml.value;
+
+use driver.expand;
+use driver.expand.Var;
+use driver.host;
+use driver.proc;
+use t: driver.text;
+
+# a language directory and its manifest
+# ---
+# name:       the directory name, the id records carry
+# title:      the display name
+# role:       `baseline` (exactly one, the language ratios are against),
+#             `subject` (at most one, the language the table's bar follows) or `peer`
+# dir:        lang/<name>
+# src:        the directory its recipes build from: dir, or a staged copy
+# work:       out/bench/<name>, the language's own build space
+# manifest:   the manifest's path
+# doc:        the parsed manifest
+# compiler:   the compiler, resolved to a path
+# word:       the name the compiler was found by, as `gcc` or `clang`
+# version:    the compiler's first line of version output
+# toolchain:  the version as records carry it
+# components: versions of further measured parts
+# absent:     kernels the language declares it cannot express
+# options:    `--set <name>.<option>=<value>` given for it
+# variants:   the variants this run selected
+pub rec Lang {
+    name:       str;
+    title:      str;
+    role:       str;
+    dir:        str;
+    src:        str;
+    work:       str;
+    manifest:   str;
+    doc:        value.Table;
+    compiler:   str;
+    word:       str;
+    version:    str;
+    toolchain:  str;
+    components: Vector[Var];
+    absent:     Vector[str];
+    options:    Vector[Var];
+    variants:   Vector[*Variant];
+}
+
+# a variant of a language: one compiler configuration, one column
+# ---
+# lang:      the language
+# id:        the table name under [variant]
+# table:     the table itself, read by `{variant.<key>}`
+# label:     the column heading
+# note:      a few words on what it is
+# when:      `default`, `native`, `fast-math` or `explicit`
+# reference: the baseline variant ratios are drawn against
+# codegen:   it serves codegen-tier kernels
+# workload:  it serves workload-tier kernels
+# work:      out/bench/<lang>/<id>
+# exe:       the benchmark binary it builds
+pub rec Variant {
+    lang:      *Lang;
+    id:        str;
+    table:     *value.Table;
+    label:     str;
+    note:      str;
+    when:      str;
+    reference: bool;
+    codegen:   bool;
+    workload:  bool;
+    work:      str;
+    exe:       str;
+}
+
+# a choice the command line makes about every language
+# ---
+# mode:     `default`, `native` or `fast-math`
+# level:    `baseline` or a named instruction-set level
+# asm:      also write assembly listings
+# langs:    the languages named with --lang, empty for every one found
+# picks:    `<lang>.<variant>` named with --variant
+# settings: `<lang>.<option>=<value>` given with --set
+pub rec Choice {
+    mode:     str;
+    level:    str;
+    asm:      bool;
+    langs:    Vector[str];
+    picks:    Vector[str];
+    settings: Vector[str];
+}
+
+fun str_or(tbl: *value.Table, key: str, fallback: str) str {
+    val got: opt[str] = lookup.get_str(tbl, key);
+    if (sel got.none) { ret fallback; }
+    ret got.some;
+}
+
+fun bool_or(tbl: *value.Table, key: str, fallback: bool) bool {
+    val got: opt[bool] = lookup.get_bool(tbl, key);
+    if (sel got.none) { ret fallback; }
+    ret got.some;
+}
+
+# the strings of an array value, refusing anything else
+fun strings(l: *Lang, tbl: *value.Table, key: str) Vector[str] {
+    var out: Vector[str]       = t.list[str]();
+    val arr: opt[*value.Array] = lookup.get_array(tbl, key);
+    if (sel arr.none) { ret out; }
+    var i: usize = 0;
+    for (i < lookup.array_len(arr.some)) {
+        val item: opt[*value.Value] = lookup.array_get(arr.some, i);
+        i = i + 1;
+        if (sel item.none)                      { cnt; }
+        if (item.some.tag != value.TYPE_STRING) { t.die(t.f("{}: {} holds something that is not a string", l.manifest, key)); }
+        t.push[str](?out, item.some.data.string);
+    }
+    ret out;
+}
+
+fun contains(list: *Vector[str], s: str) bool {
+    var i: usize = 0;
+    for (i < t.len[str](list)) {
+        if (t.eq(t.at[str](list, i)[0], s)) { ret true; }
+        i = i + 1;
+    }
+    ret false;
+}
+
+# read one language's manifest
+fun load(root: str, name: str) *Lang {
+    val l: *Lang = t.new[Lang]();
+    l.name       = name;
+    l.dir        = proc.join(proc.join(root, "lang"), name);
+    l.src        = l.dir;
+    l.work       = proc.join(proc.join(proc.join(root, "out"), "bench"), name);
+    l.manifest   = proc.join(l.dir, "lang.toml");
+    l.components = t.list[Var]();
+    l.options    = t.list[Var]();
+    l.variants   = t.list[*Variant]();
+
+    val text: str = proc.read(l.manifest);
+    if (text == nil) { t.die(t.f("cannot read {}", l.manifest)); }
+    val parsed: res[value.Table, TomlError] = parse.parse(?t.a, text);
+    if (sel parsed.err) { t.die(t.f("{} is not valid TOML", l.manifest)); }
+    l.doc = parsed.ok;
+
+    l.title  = str_or(?l.doc, "lang.title", name);
+    l.role   = str_or(?l.doc, "lang.role", "peer");
+    l.absent = strings(l, ?l.doc, "lang.absent");
+    if (!t.eq(l.role, "baseline") && !t.eq(l.role, "subject") && !t.eq(l.role, "peer")) {
+        t.die(t.f("{}: role \"{}\" is none of baseline, subject and peer", l.manifest, l.role));
+    }
+    if (!has_table(l, "build"))   { t.die(t.f("{}: no [build] table", l.manifest)); }
+    if (!has_table(l, "variant")) { t.die(t.f("{}: no [variant] table", l.manifest)); }
+    ret l;
+}
+
+fun rank(l: *Lang) i64 {
+    if (t.eq(l.role, "baseline")) { ret 0; }
+    if (t.eq(l.role, "subject"))  { ret 1; }
+    ret 2;
+}
+
+# every language under lang/, baseline first, then the subject, then the
+# peers by name
+pub fun discover(root: str) Vector[*Lang] {
+    var names: Vector[str]   = proc.list_dir(proc.join(root, "lang"));
+    var found: Vector[*Lang] = t.list[*Lang]();
+    var i:     usize         = 0;
+    for (i < t.len[str](?names)) {
+        val name: str = t.at[str](?names, i)[0];
+        i = i + 1;
+        if (!proc.exists(proc.join(proc.join(proc.join(root, "lang"), name), "lang.toml"))) { cnt; }
+        t.push[*Lang](?found, load(root, name));
+    }
+    # insertion sort: a handful of languages
+    var j: usize = 1;
+    for (j < t.len[*Lang](?found)) {
+        val x: *Lang = t.at[*Lang](?found, j)[0];
+        var k: usize = j;
+        for (k > 0) {
+            val y: *Lang = t.at[*Lang](?found, k - 1)[0];
+            if (rank(y) < rank(x) || (rank(y) == rank(x) && str_compare(y.name, x.name) <= 0)) { brk; }
+            t.at[*Lang](?found, k)[0] = y;
+            k                         = k - 1;
+        }
+        t.at[*Lang](?found, k)[0] = x;
+        j                         = j + 1;
+    }
+    var baselines: i64   = 0;
+    var subjects:  i64   = 0;
+    var m:         usize = 0;
+    for (m < t.len[*Lang](?found)) {
+        val l: *Lang = t.at[*Lang](?found, m)[0];
+        if (t.eq(l.role, "baseline")) { baselines = baselines + 1; }
+        if (t.eq(l.role, "subject"))  { subjects = subjects + 1; }
+        m = m + 1;
+    }
+    if (baselines != 1) { t.die(t.f("lang/ holds {} baseline languages; exactly one is the baseline", baselines)); }
+    if (subjects > 1)   { t.die(t.f("lang/ holds {} subject languages; at most one is the subject", subjects)); }
+    ret found;
+}
+
+# the scope a language's recipes expand in before any variant is chosen
+pub fun scope(l: *Lang, c: *Choice) expand.Scope {
+    var s: expand.Scope = expand.Scope{vars: t.list[Var](), options: l.options, from: l.manifest};
+    expand.set(?s, "compiler", l.compiler);
+    expand.set(?s, "src", l.src);
+    expand.set(?s, "exe", host.exe());
+    expand.set(?s, "sys", host.sys());
+    expand.set(?s, "arch", host.arch());
+    expand.set(?s, "level", c.level);
+    expand.set(?s, "version", l.version);
+    val lv: opt[*value.Table] = lookup.get_table(?l.doc, t.f("level.{}", c.level));
+    if (sel lv.some) { s.level = lv.some; }
+    if (c.asm) {
+        val at: opt[*value.Table] = lookup.get_table(?l.doc, "asm");
+        if (sel at.some) { s.asm = at.some; }
+    }
+    ret s;
+}
+
+# the scope one variant's recipes expand in
+pub fun variant_scope(v: *Variant, c: *Choice) expand.Scope {
+    var s: expand.Scope = scope(v.lang, c);
+    s.variant = v.table;
+    expand.set(?s, "variant", v.id);
+    expand.set(?s, "work", v.work);
+    ret s;
+}
+
+# find the language's compiler: the variable the manifest names when it is set,
+# else the first of its probes on PATH. false when there is none
+pub fun find_compiler(l: *Lang) bool {
+    val var_name: str = str_or(?l.doc, "compiler.env", nil);
+    if (var_name != nil) {
+        val got: res[opt[OwnedString], env.EnvError] = env.value(?t.a, var_name);
+        if (sel got.err) { t.die(t.f("cannot read {}", var_name)); }
+        if (sel got.ok.some) {
+            val word: str = got.ok.some.data;
+            if (got.ok.some.len > 0) {
+                val path: str = proc.resolve(word);
+                if (path == nil) { t.die(t.f("{} names {}, which is not on PATH", var_name, word)); }
+                l.compiler = path;
+                l.word     = word;
+                ret true;
+            }
+        }
+    }
+    var probes: Vector[str] = strings(l, ?l.doc, "compiler.probe");
+    var i:      usize       = 0;
+    for (i < t.len[str](?probes)) {
+        val word: str = t.at[str](?probes, i)[0];
+        val path: str = proc.resolve(word);
+        if (path != nil) {
+            l.compiler = path;
+            l.word     = word;
+            ret true;
+        }
+        i = i + 1;
+    }
+    ret false;
+}
+
+# ask the compiler its version: the first non-empty line it prints
+pub fun read_version(l: *Lang, c: *Choice) {
+    val cmd: opt[*value.Array] = lookup.get_array(?l.doc, "compiler.version");
+    l.version = "unknown";
+    if (sel cmd.some) {
+        var s:    expand.Scope = scope(l, c);
+        var argv: Vector[str]  = expand.args(?s, cmd.some);
+        proc.mkdir(l.work);
+        val file: str = proc.join(l.work, "version.txt");
+        val code: i64 = proc.run_to(?argv, ?s.vars, file);
+        val text: str = proc.read(file);
+        if (code != 0 || text == nil) { t.die(t.f("{} failed", proc.show(?argv))); }
+        var i: usize = 0;
+        for (text[i] == '\n' || text[i] == '\r') { i = i + 1; }
+        var j: usize = i;
+        for (text[j] != 0 && text[j] != '\n' && text[j] != '\r') { j = j + 1; }
+        if (j > i) { l.version = t.slice(text, i, j - i); }
+    }
+    var s2: expand.Scope = scope(l, c);
+    l.toolchain = expand.text(?s2, str_or(?l.doc, "compiler.toolchain", "{version}"));
+}
+
+fun wanted(when: str, mode: str) bool {
+    if (t.eq(mode, "default")) { ret t.eq(when, "default"); }
+    if (t.eq(mode, "native"))  { ret t.eq(when, "default") || t.eq(when, "native"); }
+    ret t.eq(when, mode);
+}
+
+# the variants a run selects from a language: the ones named with --variant
+# for it when there are any, else the ones its `when` puts in the mode
+pub fun select(l: *Lang, c: *Choice) {
+    val tbl: opt[*value.Table] = lookup.get_table(?l.doc, "variant");
+    if (sel tbl.none) { ret; }
+    var named: Vector[str] = t.list[str]();
+    var i:     usize       = 0;
+    for (i < t.len[str](?c.picks)) {
+        val p: str   = t.at[str](?c.picks, i)[0];
+        val n: usize = str_len(l.name);
+        if (str_len(p) > n + 1 && p[n] == '.' && t.eq(t.slice(p, 0, n), l.name)) { t.push[str](?named, ?p[n + 1]); }
+        i = i + 1;
+    }
+    var k: usize = 0;
+    for (k < lookup.table_len(tbl.some)) {
+        val id: opt[str]          = lookup.table_key(tbl.some, k);
+        val v:  opt[*value.Value] = lookup.table_value(tbl.some, k);
+        k = k + 1;
+        if (sel id.none)                    { cnt; }
+        if (sel v.none)                     { cnt; }
+        if (v.some.tag != value.TYPE_TABLE) { t.die(t.f("{}: variant.{} is not a table", l.manifest, id.some)); }
+        val vt:   *value.Table = ?v.some.data.table;
+        val when: str          = str_or(vt, "when", "default");
+        if (!t.eq(when, "default") && !t.eq(when, "native") && !t.eq(when, "fast-math") && !t.eq(when, "explicit")) {
+            t.die(t.f("{}: variant.{} has when = \"{}\", none of default, native, fast-math and explicit", l.manifest, id.some, when));
+        }
+        if (t.len[str](?named) > 0) {
+            if (!contains(?named, id.some)) { cnt; }
+        }
+        or (!wanted(when, c.mode)) { cnt; }
+        val vr: *Variant = t.new[Variant]();
+        vr.lang      = l;
+        vr.id        = id.some;
+        vr.table     = vt;
+        vr.label     = str_or(vt, "label", id.some);
+        vr.note      = str_or(vt, "note", "");
+        vr.when      = when;
+        vr.reference = bool_or(vt, "reference", false);
+        vr.work      = proc.join(l.work, id.some);
+        var tiers: Vector[str] = strings(l, vt, "tiers");
+        if (t.len[str](?tiers) == 0) {
+            vr.codegen  = true;
+            vr.workload = true;
+        }
+        or {
+            vr.codegen  = contains(?tiers, "codegen");
+            vr.workload = contains(?tiers, "workload");
+        }
+        t.push[*Variant](?l.variants, vr);
+    }
+    var m: usize = 0;
+    for (m < t.len[str](?named)) {
+        val want: str   = t.at[str](?named, m)[0];
+        var hit:  bool  = false;
+        var q:    usize = 0;
+        for (q < t.len[*Variant](?l.variants)) {
+            if (t.eq(t.at[*Variant](?l.variants, q)[0].id, want)) { hit = true; }
+            q = q + 1;
+        }
+        if (!hit) { t.die(t.f("{} declares no variant {}", l.manifest, want)); }
+        m = m + 1;
+    }
+}
+
+# take the --set values meant for a language, refusing an option it does not
+# declare
+pub fun take_options(l: *Lang, c: *Choice) {
+    var i: usize = 0;
+    for (i < t.len[str](?c.settings)) {
+        val s: str = t.at[str](?c.settings, i)[0];
+        i = i + 1;
+        val n: usize = str_len(l.name);
+        if (str_len(s) <= n + 1 || s[n] != '.' || !t.eq(t.slice(s, 0, n), l.name)) { cnt; }
+        val rest: str   = ?s[n + 1];
+        var eq:   usize = 0;
+        for (rest[eq] != 0 && rest[eq] != '=') { eq = eq + 1; }
+        if (rest[eq] != '=') { t.die(t.f("--set {} gives no value; write {}.<option>=<value>", s, l.name)); }
+        val name: str = t.slice(rest, 0, eq);
+        if (!has_table(l, t.f("option.{}", name))) {
+            t.die(t.f("{} declares no option {}", l.manifest, name));
+        }
+        t.push[Var](?l.options, Var{name: name, text: ?rest[eq + 1]});
+    }
+}
+
+# the reference variant among a language's selected ones: the one marked
+# `reference`, else the first
+pub fun reference(l: *Lang) *Variant {
+    var i: usize = 0;
+    for (i < t.len[*Variant](?l.variants)) {
+        val v: *Variant = t.at[*Variant](?l.variants, i)[0];
+        if (v.reference) { ret v; }
+        i = i + 1;
+    }
+    ret t.at[*Variant](?l.variants, 0)[0];
+}
+
+# whether a language declares a level
+pub fun has_level(l: *Lang, level: str) bool {
+    ret has_table(l, t.f("level.{}", level));
+}
+
+# whether a manifest holds a table at a dotted path
+fun has_table(l: *Lang, path: str) bool {
+    val got: opt[*value.Table] = lookup.get_table(?l.doc, path);
+    ret sel got.some;
+}
+
+# whether a language declares a kernel absent
+pub fun is_absent(l: *Lang, kernel: str) bool {
+    ret contains(?l.absent, kernel);
+}

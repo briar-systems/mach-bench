@@ -1,43 +1,296 @@
-use io_error: std.io.error;
+# mach-bench: build every language under lang/, run them interleaved, and
+# report the results as a table or as JSON; or render results files as charts
+
+use std_args: std.args;
+use std.args.help;
+use std.collections.slice.Slice;
+use std.collections.vector.Vector;
+use std.io.writer;
 use std.print;
 use std.runtime;
-use std.system.os;
 use std.text.parse;
+use std.types.bool.bool;
+use std.types.bool.false;
+use std.types.bool.true;
 use std.types.error.err;
+use std.types.option.opt;
 use std.types.result.res;
+use std.types.size.usize;
 use std.types.string.str;
 
-use bench.data;
-use h: bench.harness;
-use bench.kernels;
+use an: driver.analysis;
+use driver.build;
+use driver.chart;
+use driver.host;
+use driver.lang;
+use driver.lang.Choice;
+use driver.lang.Lang;
+use driver.lang.Variant;
+use driver.proc;
+use driver.record;
+use driver.record.Results;
+use driver.record.Run;
+use driver.report;
+use driver.run;
+use driver.summary;
+use driver.table;
+use t: driver.text;
 
-# optional first positional argument: timed repetitions per kernel
-fun reps_from_args(argc: i64, argv: **u8) i64 {
-    if (argc < 2) { ret h.DEFAULT_REPS; }
+val REPS:    std_args.Flag = std_args.Flag{long: "reps", value: "n", help: "timed repetitions per kernel, within one binary (default 7, 1 under --check)"};
+val ROUNDS:  std_args.Flag = std_args.Flag{long: "rounds", value: "n", help: "interleaved passes over every binary (default 3, 1 under --check)"};
+val FILTER:  std_args.Flag = std_args.Flag{long: "filter", value: "substr", help: "only show kernels whose name contains <substr>"};
+val ISA:     std_args.Flag = std_args.Flag{long: "isa", value: "level", help: "build every language at one instruction-set level, as x86-64-v3"};
+val NATIVE:  std_args.Flag = std_args.Flag{long: "native", help: "add each language's host-ISA variants, as cc -O3 -march=native; refused with --isa"};
+val FAST:    std_args.Flag = std_args.Flag{long: "fast-math", help: "compare the variants that allow float reassociation, as cc -ffast-math against mach's reassoc profile"};
+val ASM:     std_args.Flag = std_args.Flag{long: "asm", help: "also write assembly listings and say where they are"};
+val CHECK:   std_args.Flag = std_args.Flag{long: "check", help: "exit 1 when a checksum disagrees beyond its tolerance or a kernel is unaccounted for"};
+val REPORT:  std_args.Flag = std_args.Flag{long: "report", value: "human|json", help: "print the table (default) or the results as JSON"};
+val LANG:    std_args.Flag = std_args.Flag{long: "lang", value: "name", repeat: true, help: "run only the named languages (repeatable); the baseline is always needed"};
+val VARIANT: std_args.Flag = std_args.Flag{long: "variant", value: "lang.id", repeat: true, help: "run the named variants of a language in place of its defaults (repeatable)"};
+val SET:     std_args.Flag = std_args.Flag{long: "set", value: "lang.option=value", repeat: true, help: "set a language option, as mach.std=10.9.0 (repeatable)"};
+val HOST:    std_args.Flag = std_args.Flag{long: "host", value: "label", help: "the host's name in results (default the host target, as linux-x86_64)"};
+val CPU:     std_args.Flag = std_args.Flag{long: "cpu", value: "name", help: "the processor's name, recorded with the results"};
+val HELP:    std_args.Flag = std_args.Flag{long: "help", short: 'h', help: "show this message"};
+val OUT:     std_args.Flag = std_args.Flag{long: "out", value: "dir", help: "where the charts, results.json and summary.md go (default out/results)"};
 
-    val r: res[i64, parse.ParseError] = parse.parse_i64(argv[1]::str, 10);
-    if (sel r.err) { ret h.DEFAULT_REPS; }
+val RUN_FLAGS_N: usize                       = 15;
+val RUN_FLAGS:   [RUN_FLAGS_N]*std_args.Flag = [RUN_FLAGS_N]*std_args.Flag{?REPS, ?ROUNDS, ?FILTER, ?ISA, ?NATIVE, ?FAST, ?ASM, ?CHECK, ?REPORT, ?LANG, ?VARIANT, ?SET, ?HOST, ?CPU, ?HELP};
 
-    val n: i64 = r.ok;
-    if (n < 1) { ret h.DEFAULT_REPS; }
-    ret n;
+val RENDER_FLAGS_N: usize                          = 2;
+val RENDER_FLAGS:   [RENDER_FLAGS_N]*std_args.Flag = [RENDER_FLAGS_N]*std_args.Flag{?OUT, ?HELP};
+
+val RENDER: std_args.Command = std_args.Command{
+    name:        "render", aliases: Slice[str]{data: nil, size: 0},
+    help:        "merge results files and draw them: results.json, summary.svg (workload), codegen.svg, a chart per group, and summary.md",
+    usage:       "<results.json>...",
+    flags:       Slice[*std_args.Flag]{data: ?RENDER_FLAGS[0], size: RENDER_FLAGS_N},
+    commands:    Slice[*std_args.Command]{data: nil, size: 0},
+    operand_min: 1, operand_max: std_args.OPERANDS_ANY, passthrough: false,
+};
+
+val COMMANDS_N: usize                         = 1;
+val COMMANDS:   [COMMANDS_N]*std_args.Command = [COMMANDS_N]*std_args.Command{?RENDER};
+
+val ROOT: std_args.Command = std_args.Command{
+    name:        "mach-bench", aliases: Slice[str]{data: nil, size: 0},
+    help:        "build and run every language under lang/ interleaved, and compare each with the C baseline. run it from the repository root",
+    usage:       nil,
+    flags:       Slice[*std_args.Flag]{data: ?RUN_FLAGS[0], size: RUN_FLAGS_N},
+    commands:    Slice[*std_args.Command]{data: ?COMMANDS[0], size: COMMANDS_N},
+    operand_min: 0, operand_max: 0, passthrough: false,
+};
+
+fun show_help(line: *std_args.Parsed) {
+    val b:    *t.Buf                 = t.buf();
+    val done: err[writer.WriteError] = help.render(line, ?b.w, 100);
+    print.print(t.text(b));
+}
+
+fun count(line: *std_args.Parsed, f: *std_args.Flag, fallback: i64) i64 {
+    if (!std_args.given(line, f)) { ret fallback; }
+    val got: res[i64, parse.ParseError] = parse.parse_i64_exact(std_args.value(line, f), 10);
+    if (sel got.err) { t.die(t.f("--{} wants a whole number", f.long)); }
+    if (got.ok < 1)  { t.die(t.f("--{} wants at least 1", f.long)); }
+    ret got.ok;
+}
+
+fun all(line: *std_args.Parsed, f: *std_args.Flag) Vector[str] {
+    var out: Vector[str]     = t.list[str]();
+    var w:   std_args.Values = std_args.values(line, f);
+    for {
+        val hit: opt[std_args.Hit] = std_args.next_value(?w);
+        if (sel hit.none) { brk; }
+        t.push[str](?out, hit.some.value);
+    }
+    ret out;
+}
+
+fun named(list: *Vector[str], name: str) bool {
+    var i: usize = 0;
+    for (i < t.len[str](list)) {
+        if (t.eq(t.at[str](list, i)[0], name)) { ret true; }
+        i = i + 1;
+    }
+    ret false;
+}
+
+# the languages a run takes, with their compilers found and variants chosen
+fun take_part(root: str, c: *Choice) Vector[*Lang] {
+    var found: Vector[*Lang] = lang.discover(root);
+    var out:   Vector[*Lang] = t.list[*Lang]();
+    var i:     usize         = 0;
+    for (i < t.len[str](?c.langs)) {
+        val want: str   = t.at[str](?c.langs, i)[0];
+        var hit:  bool  = false;
+        var k:    usize = 0;
+        for (k < t.len[*Lang](?found)) {
+            if (t.eq(t.at[*Lang](?found, k)[0].name, want)) { hit = true; }
+            k = k + 1;
+        }
+        if (!hit) { t.die(t.f("--lang {}: there is no lang/{}/lang.toml", want, want)); }
+        i = i + 1;
+    }
+    var j: usize = 0;
+    for (j < t.len[*Lang](?found)) {
+        val l: *Lang = t.at[*Lang](?found, j)[0];
+        j = j + 1;
+        val required: bool = !t.eq(l.role, "peer");
+        val asked:    bool = t.len[str](?c.langs) == 0 || named(?c.langs, l.name);
+        if (!asked) {
+            if (t.eq(l.role, "baseline")) { t.die(t.f("{} is the baseline every ratio is against; --lang cannot leave it out", l.name)); }
+            cnt;
+        }
+        if (!lang.find_compiler(l)) {
+            if (required || t.len[str](?c.langs) > 0) { t.die(t.f("no compiler for {}: see {}", l.name, l.manifest)); }
+            print.eprintlnf("mach-bench: skipping {}: no compiler found", l.name);
+            cnt;
+        }
+        lang.take_options(l, c);
+        lang.select(l, c);
+        if (t.len[*Variant](?l.variants) == 0) {
+            if (t.eq(l.role, "baseline")) { t.die(t.f("{} has no variant for mode {}", l.name, c.mode)); }
+            print.eprintlnf("mach-bench: skipping {}: no variant for mode {}", l.name, c.mode);
+            cnt;
+        }
+        if (!lang.has_level(l, c.level)) { t.die(t.f("{} declares no level {}; add [level.{}] to {}", l.name, c.level, c.level, l.manifest)); }
+        t.push[*Lang](?out, l);
+    }
+    ret out;
+}
+
+fun run_bench(line: *std_args.Parsed) i64 {
+    val root: str = proc.cwd();
+    if (!proc.is_dir(proc.join(root, "lang"))) { t.die("run from the mach-bench checkout: there is no lang/ here"); }
+
+    var c: Choice = Choice{mode: "default", level: "baseline", langs: all(line, ?LANG), picks: all(line, ?VARIANT), settings: all(line, ?SET)};
+    c.asm = std_args.given(line, ?ASM);
+    if (std_args.given(line, ?ISA)) {
+        if (std_args.given(line, ?NATIVE)) { t.die("--isa and --native are two different questions; --isa already raises every side"); }
+        c.level = std_args.value(line, ?ISA);
+    }
+    if (std_args.given(line, ?NATIVE)) { c.mode = "native"; }
+    # a reassociating build is only comparable to a reassociating build, so
+    # --fast-math swaps the whole comparison rather than adding a lopsided column
+    if (std_args.given(line, ?FAST)) {
+        if (std_args.given(line, ?NATIVE)) { t.die("--fast-math and --native are two different comparisons; run them apart"); }
+        c.mode = "fast-math";
+    }
+    val check: bool = std_args.given(line, ?CHECK);
+    var json:  bool = false;
+    if (std_args.given(line, ?REPORT)) {
+        val r: str = std_args.value(line, ?REPORT);
+        if (t.eq(r, "json"))   { json = true; }
+        or (!t.eq(r, "human")) { t.die(t.f("--report {}: human or json", r)); }
+    }
+    var reps_d:   i64 = 7;
+    var rounds_d: i64 = 3;
+    # a check run wants the checksums, not the timings
+    if (check) {
+        reps_d   = 1;
+        rounds_d = 1;
+    }
+
+    var langs: Vector[*Lang] = take_part(root, ?c);
+    var i:     usize         = 0;
+    for (i < t.len[*Lang](?langs)) {
+        val l: *Lang = t.at[*Lang](?langs, i)[0];
+        lang.read_version(l, ?c);
+        build.prepare(l, ?c);
+        var k: usize = 0;
+        for (k < t.len[*Variant](?l.variants)) {
+            build.variant(t.at[*Variant](?l.variants, k)[0], ?c);
+            k = k + 1;
+        }
+        build.components(l, ?c);
+        i = i + 1;
+    }
+
+    val base: *Lang = t.at[*Lang](?langs, 0)[0];
+    val run_: *Run  = t.new[Run]();
+    run_.host = host.name();
+    if (std_args.given(line, ?HOST)) { run_.host = std_args.value(line, ?HOST); }
+    run_.target = host.name();
+    if (std_args.given(line, ?CPU)) { run_.cpu = std_args.value(line, ?CPU); }
+    run_.level  = c.level;
+    run_.mode   = c.mode;
+    run_.reps   = count(line, ?REPS, reps_d);
+    run_.rounds = count(line, ?ROUNDS, rounds_d);
+    run_.id     = t.f("{} {} {}", run_.host, base.word, c.level);
+    if (!t.eq(c.mode, "default")) { run_.id = t.f("{} {}", run_.id, c.mode); }
+
+    var results: Results = record.results();
+    run.measure(?langs, run_, proc.join(proc.join(proc.join(root, "out"), "bench"), "run"), ?results);
+    val v: *an.View = an.view(?results, run_);
+
+    var filter: str = nil;
+    if (std_args.given(line, ?FILTER)) { filter = std_args.value(line, ?FILTER); }
+    if (json)                          { print.print(report.write(?results)); }
+    or {
+        print.print(table.render(v, filter));
+        if (c.asm) {
+            print.println("  assembly:");
+            var j: usize = 0;
+            for (j < t.len[*Lang](?langs)) {
+                val l: *Lang = t.at[*Lang](?langs, j)[0];
+                j = j + 1;
+                var q: usize = 0;
+                for (q < t.len[*Variant](?l.variants)) {
+                    val vr: *Variant = t.at[*Variant](?l.variants, q)[0];
+                    q = q + 1;
+                    val at: str = build.listing(vr, ?c);
+                    if (at != nil) { print.printlnf("    {} {}  {}", l.name, vr.id, at); }
+                }
+            }
+            print.println("");
+        }
+    }
+    if (check && !an.sound(v)) {
+        if (json) { print.eprintln("mach-bench: --check failed: see the table without --report json"); }
+        ret 1;
+    }
+    ret 0;
+}
+
+fun render(line: *std_args.Parsed) i64 {
+    var results: Results = record.results();
+    var i:       usize   = 0;
+    for (i < std_args.operand_count(line)) {
+        val file: opt[str] = std_args.operand(line, i);
+        if (sel file.some) { report.read(file.some, ?results); }
+        i = i + 1;
+    }
+    var out: str = "out/results";
+    if (std_args.given(line, ?OUT)) { out = std_args.value(line, ?OUT); }
+    proc.mkdir(out);
+    proc.write(proc.join(out, "results.json"), report.write(?results));
+    proc.write(proc.join(out, "summary.svg"), chart.grid(?results, "workload", "workload"));
+    proc.write(proc.join(out, "codegen.svg"), chart.grid(?results, "codegen", "codegen"));
+    var groups: Vector[str] = chart.all_groups(?results);
+    var g:      usize       = 0;
+    for (g < t.len[str](?groups)) {
+        val name: str = t.at[str](?groups, g)[0];
+        proc.write(proc.join(out, chart.slug(name)), chart.kernels(?results, name));
+        g = g + 1;
+    }
+    proc.write(proc.join(out, "summary.md"), summary.render(?results));
+    print.eprintlnf("mach-bench: rendered {} runs into {}", t.len[*Run](?results.runs), out);
+    ret 0;
 }
 
 #[symbol("main")]
 fun main(argc: i64, argv: **u8) i64 {
-    val reps: i64 = reps_from_args(argc, argv);
-
-    data.init();
-
-    var i: i64 = 0;
-    for (i < kernels.REGISTRY_LEN) {
-        val e: err[io_error.Error] = h.run(kernels.REGISTRY[i], reps);
-        if (sel e.err) {
-            print.eprintlnf("mach-bench: {}: clock failed: {}", kernels.REGISTRY[i].name, os.message(e.err));
-            ret 1;
-        }
-        i = i + 1;
+    t.init();
+    var line: std_args.Parsed = std_args.parse(?ROOT, std_args.of(argc::usize, argv));
+    if (sel line.refusal.some) {
+        val b:         *t.Buf                 = t.buf();
+        val described: err[writer.WriteError] = std_args.describe(?line, ?b.w);
+        print.eprintlnf("mach-bench: {}", t.text(b));
+        ret 2;
     }
-
-    ret 0;
+    if (std_args.given(?line, ?HELP)) {
+        show_help(?line);
+        ret 0;
+    }
+    if (line.command == ?RENDER) { ret render(?line); }
+    ret run_bench(?line);
 }

@@ -17,6 +17,8 @@ on:
       profile:
         type: string
         default: debug
+      bench:
+        type: string
 
 permissions:
   contents: read
@@ -57,15 +59,17 @@ jobs:
             curl -fsSL "$url/install.sh" | sh
           fi
           echo "$MACH_INSTALL_DIR" >> "$GITHUB_PATH"
-      - run: mach dep pull .
+      - run: mach dep pull . && mach dep pull lang/mach
       - if: strategy.job-index == 0
-        run: mach fmt --check .
-      - run: mach test . --all -p "$PROFILE"
+        run: mach fmt --check . && mach fmt --check lang/mach
+      - run: mach test . --all -p "$PROFILE" && mach test lang/mach --all -p "$PROFILE"
+      # the suite's own gate: every language builds, and every checksum agrees
+      - run: mach build . -p "$PROFILE" && mach run . -p "$PROFILE" -- --check
 
-  # bench.sh on hosted runners, dispatched by hand. shared runners are noisy, so
-  # the ratios are the result, not the absolute times
+  # the suite on hosted runners, dispatched by hand or called by a release.
+  # shared runners are noisy, so the ratios are the result, not the absolute times
   bench:
-    if: github.event_name == 'workflow_dispatch' && inputs.bench != ''
+    if: inputs.bench != ''
     name: bench (${{ matrix.runner }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
@@ -92,7 +96,7 @@ jobs:
             curl -fsSL "$url/install.sh" | sh
           fi
           echo "$MACH_INSTALL_DIR" >> "$GITHUB_PATH"
-      - run: mach dep pull .
+      - run: mach dep pull . && mach dep pull lang/mach && mach build . -p release
       - name: bench
         env:
           RUNNER_LABEL: ${{ matrix.runner }}
@@ -112,51 +116,63 @@ jobs:
           esac
 
           mkdir -p bench-out
-          {
-            echo "# bench on $RUNNER_LABEL"
-            echo
-            echo "- runner: \`$RUNNER_LABEL\` ($ImageOS ${ImageVersion:-}, $RUNNER_ARCH)"
-            echo "- cpu: $cpu"
-            echo "- mach: \`$(mach --version)\`, host isa \`$(mach info --report lines 2>&1 | awk -F'\t' '$1 == "host" { for (i = 2; i <= NF; i++) if (index($i, "isa=") == 1) print substr($i, 5) }')\`"
-            for cc in $compilers; do
-              echo "- $cc: \`$($cc --version | head -1)\`, target \`$($cc -dumpmachine)\`"
-            done
-            echo
-            echo "> shared runners are noisy: the ratios matter, the absolute times do not"
-            echo
-          } > bench-out/summary.md
-
           failed=
           for cc in $compilers; do
             for level in $levels; do
-              name="$cc-$level"
+              name="$RUNNER_LABEL-$cc-$level"
               isa=
               [ "$level" = baseline ] || isa="--isa $level"
               # --check with the full schedule: a real timing run that fails on a checksum disagreement
               rc=0
-              CC=$cc ./bench.sh --check --reps 7 --rounds 3 $isa > "bench-out/$name.txt" 2>&1 || rc=$?
-              cat "bench-out/$name.txt"
+              CC=$cc mach run . -p release -- --check --reps 7 --rounds 3 $isa --host "$RUNNER_LABEL" --cpu "$cpu" --report json > "bench-out/$name.json" || rc=$?
               [ "$rc" -eq 0 ] || failed="$failed $name"
-              {
-                echo "## $name$([ "$rc" -eq 0 ] || echo " (failed, exit $rc)")"
-                echo
-                echo '```'
-                cat "bench-out/$name.txt"
-                echo '```'
-                echo
-              } >> bench-out/summary.md
             done
           done
 
+          mach run . -p release -- render bench-out/*.json --out bench-out/rendered
           [ -z "$failed" ] || { echo "::error::bench failed for$failed"; exit 1; }
       - if: always()
-        run: '[ ! -f bench-out/summary.md ] || cat bench-out/summary.md >> "$GITHUB_STEP_SUMMARY"'
+        run: '[ ! -f bench-out/rendered/summary.md ] || cat bench-out/rendered/summary.md >> "$GITHUB_STEP_SUMMARY"'
       - if: always()
         uses: actions/upload-artifact@v7
         with:
           name: bench-${{ matrix.runner }}
-          path: bench-out/
+          path: bench-out/*.json
           if-no-files-found: ignore
+
+  # every runner's records merged and drawn: what a release attaches
+  results:
+    if: ${{ !cancelled() && inputs.bench != '' }}
+    needs: [bench]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - name: install mach
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          export MACH_VERSION="$(awk -F'"' '/^\[/{p=($0=="[project]")} p&&/^mach[ \t]*=/{print $2; exit}' mach.toml)"
+          [ -n "$MACH_VERSION" ] || { echo "::error::mach.toml has no [project].mach range"; exit 1; }
+          export MACH_INSTALL_DIR="$RUNNER_TEMP/mach"
+          curl -fsSL "https://raw.githubusercontent.com/briar-systems/mach/main/dist/install.sh" | sh
+          echo "$MACH_INSTALL_DIR" >> "$GITHUB_PATH"
+      - run: mach dep pull . && mach build . -p release
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: bench-*
+          path: bench-in
+          merge-multiple: true
+      - run: |
+          ls bench-in
+          mach run . -p release -- render bench-in/*.json --out results
+          ls results
+          cat results/summary.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: results
+          path: results/
+          if-no-files-found: error
 
   gate:
     if: always()

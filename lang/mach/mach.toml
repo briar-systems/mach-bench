@@ -1,0 +1,100 @@
+[project]
+id = "bench"
+version = "0.5.2"
+mach = "^8"
+src = "src"
+work = "out/{target.name}/{profile.name}"
+
+[target.linux-x86_64]
+arch = "x86_64"
+sys = "linux"
+abi = "sysv64"
+
+# the raised levels `--isa <level>` measures, one target of the host per level,
+# mapped in lang.toml
+[target.linux-x86_64-v2]
+arch = "x86_64"
+sys = "linux"
+abi = "sysv64"
+ext = ["x86-64-v2"]
+
+[target.linux-x86_64-v3]
+arch = "x86_64"
+sys = "linux"
+abi = "sysv64"
+ext = ["x86-64-v3"]
+
+[target.linux-x86_64-v4]
+arch = "x86_64"
+sys = "linux"
+abi = "sysv64"
+ext = ["x86-64-v4"]
+
+[target.linux-aarch64]
+arch = "aarch64"
+sys = "linux"
+abi = "aapcs64"
+
+[target.windows-x86_64]
+arch = "x86_64"
+sys = "windows"
+abi = "win64"
+
+[target.windows-x86_64-v3]
+arch = "x86_64"
+sys = "windows"
+abi = "win64"
+ext = ["x86-64-v3"]
+
+[target.windows-aarch64]
+arch = "aarch64"
+sys = "windows"
+abi = "aapcs64win"
+
+[target.darwin-x86_64]
+arch = "x86_64"
+sys = "darwin"
+abi = "sysv64"
+
+[target.darwin-x86_64-v3]
+arch = "x86_64"
+sys = "darwin"
+abi = "sysv64"
+ext = ["x86-64-v3"]
+
+[target.darwin-aarch64]
+arch = "aarch64"
+sys = "darwin"
+abi = "darwinpcs"
+
+[artifact.bench]
+kind = "bin"
+entry = "bin/main.mach"
+out = "{project.work}/bin/bench{artifact.suffix}"
+targets = ["*"]
+link = []
+need = []
+
+[profile.debug]
+optimize = false
+debug = true
+simd = "scalarize"
+
+[profile.release]
+default = true
+optimize = true
+debug = false
+simd = "scalarize"
+
+# release plus permission to reassociate float reductions; the mach side of a
+# `cc -ffast-math` comparison, selected by --fast-math
+[profile.reassoc]
+optimize = true
+debug = false
+simd = "scalarize"
+relax = ["float-reassoc"]
+
+[dep.std]
+git = "https://github.com/briar-systems/mach-std"
+version = "^10.9.0"
+pin = "2f7223e7c4b5ad71385fc4a26095371c84450762"

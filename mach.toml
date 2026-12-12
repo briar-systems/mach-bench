@@ -1,5 +1,5 @@
 [project]
-id = "bench"
+id = "driver"
 version = "0.5.2"
 mach = "^8"
 src = "src"
@@ -9,26 +9,6 @@ work = "out/{target.name}/{profile.name}"
 arch = "x86_64"
 sys = "linux"
 abi = "sysv64"
-
-# the raised levels `./bench.sh --isa <level>` measures: a target of the host
-# whose `ext` names the level
-[target.linux-x86_64-v2]
-arch = "x86_64"
-sys = "linux"
-abi = "sysv64"
-ext = ["x86-64-v2"]
-
-[target.linux-x86_64-v3]
-arch = "x86_64"
-sys = "linux"
-abi = "sysv64"
-ext = ["x86-64-v3"]
-
-[target.linux-x86_64-v4]
-arch = "x86_64"
-sys = "linux"
-abi = "sysv64"
-ext = ["x86-64-v4"]
 
 [target.linux-aarch64]
 arch = "aarch64"
@@ -40,12 +20,6 @@ arch = "x86_64"
 sys = "windows"
 abi = "win64"
 
-[target.windows-x86_64-v3]
-arch = "x86_64"
-sys = "windows"
-abi = "win64"
-ext = ["x86-64-v3"]
-
 [target.windows-aarch64]
 arch = "aarch64"
 sys = "windows"
@@ -55,12 +29,6 @@ abi = "aapcs64win"
 arch = "x86_64"
 sys = "darwin"
 abi = "sysv64"
-
-[target.darwin-x86_64-v3]
-arch = "x86_64"
-sys = "darwin"
-abi = "sysv64"
-ext = ["x86-64-v3"]
 
 [target.darwin-aarch64]
 arch = "aarch64"
@@ -72,8 +40,6 @@ kind = "bin"
 entry = "bin/main.mach"
 out = "{project.work}/bin/mach-bench{artifact.suffix}"
 targets = ["*"]
-link = []
-need = []
 
 [profile.debug]
 optimize = false
@@ -86,15 +52,17 @@ optimize = true
 debug = false
 simd = "scalarize"
 
-# release plus permission to reassociate float reductions; the mach side of a
-# `cc -ffast-math` comparison, selected by bench.sh --fast-math
-[profile.reassoc]
-optimize = true
-debug = false
-simd = "scalarize"
-relax = ["float-reassoc"]
-
 [dep.std]
 git = "https://github.com/briar-systems/mach-std"
-version = "^10.9.0"
-pin = "2f7223e7c4b5ad71385fc4a26095371c84450762"
+version = "^10.9.1"
+pin = "16dbd9df13c750ad75f6c1cf7b73d943d8efdbf0"
+
+[dep.json]
+git = "https://github.com/briar-systems/mach-json"
+version = "^0.1.3"
+pin = "e5eb16f20c81782249bb0e8567a07d3d31a3b069"
+
+[dep.toml]
+git = "https://github.com/briar-systems/mach-toml"
+version = "^0.1.2"
+pin = "72add30933391e6b4392577661c3c698781e8e21"

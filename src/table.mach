@@ -1,0 +1,441 @@
+# the human table: one run as rows of kernels with times, ratios against each
+# baseline column, a bar for the subject against the reference, and a checksum
+# verdict
+
+use std.collections.vector.Vector;
+use std.types.bool.bool;
+use std.types.bool.false;
+use std.types.bool.true;
+use std.types.option.opt;
+use std.types.size.usize;
+use std.types.string.str;
+use std.types.string.str_contains;
+use std.types.string.str_len;
+
+use an: driver.analysis;
+use driver.analysis.Row;
+use driver.analysis.View;
+use driver.expand.Var;
+use driver.record;
+use driver.record.Column;
+use t: driver.text;
+
+# cells either side of the parity axis
+val BN: i64 = 8;
+
+# rows repeated as standouts, either side of parity
+val SN: i64 = 3;
+
+# a bar of 2 * BN + 1 cells around the parity axis, left of it when the subject
+# is the faster side. log scale in half cells, BN / 2 cells a doubling, so 0.5x
+# and 2x are the same length, and a ratio past the last cell ends in an arrow
+fun bar(ratio: f64) str {
+    val v:   f64 = an.ln(ratio) / an.ln(2.0);
+    var mag: f64 = v;
+    if (mag < 0.0) { mag = 0.0 - mag; }
+    var steps: i64  = (mag * BN::f64 + 0.5)::i64;
+    val over:  bool = steps > 2 * BN;
+    if (over) { steps = 2 * BN; }
+    val full: i64    = steps / 2;
+    val half: i64    = steps % 2;
+    val b:    *t.Buf = t.buf();
+    if (v < 0.0) {
+        t.rep(b, " ", BN - full - half);
+        if (over) {
+            t.put(b, "◂");
+            t.rep(b, "█", full - 1);
+        }
+        or {
+            if (half == 1) { t.put(b, "▐"); }
+            t.rep(b, "█", full);
+        }
+        t.put(b, "│");
+        t.rep(b, " ", BN);
+        ret t.text(b);
+    }
+    t.rep(b, " ", BN);
+    t.put(b, "│");
+    if (over) {
+        t.rep(b, "█", full - 1);
+        t.put(b, "▸");
+    }
+    or {
+        t.rep(b, "█", full);
+        if (half == 1) { t.put(b, "▌"); }
+    }
+    t.rep(b, " ", BN - full - half);
+    ret t.text(b);
+}
+
+# a bar after a geomean, with its trailing blanks cut
+fun geobar(s: an.Summary) str {
+    if (s.n == 0) { ret ""; }
+    val full: str   = t.f("   {}", bar(s.value));
+    var n:    usize = str_len(full);
+    for (n > 0 && full[n - 1] == ' ') { n = n - 1; }
+    ret t.slice(full, 0, n);
+}
+
+# one non-baseline column against one baseline column: a ratio column
+rec Pair {
+    col:     usize;
+    against: usize;
+}
+
+# the table's shape for one view
+rec Layout {
+    v:      *View;
+    w:      i64;
+    pairs:  Vector[Pair];
+    filter: str;
+}
+
+fun pairs_of(v: *View) Vector[Pair] {
+    var out: Vector[Pair] = t.list[Pair]();
+    val n:   usize        = t.len[*Column](?v.cols);
+    var i:   usize        = 0;
+    for (i < n) {
+        if (!record.is_baseline(t.at[*Column](?v.cols, i)[0])) {
+            var j: usize = 0;
+            for (j < n) {
+                if (record.is_baseline(t.at[*Column](?v.cols, j)[0])) { t.push[Pair](?out, Pair{col: i, against: j}); }
+                j = j + 1;
+            }
+        }
+        i = i + 1;
+    }
+    ret out;
+}
+
+fun col(v: *View, i: usize) *Column {
+    ret t.at[*Column](?v.cols, i)[0];
+}
+
+# how many distinct non-baseline columns the ratios cover
+fun subjects(lay: *Layout) i64 {
+    var n:    i64   = 0;
+    var last: usize = 0xffffffff;
+    var i:    usize = 0;
+    for (i < t.len[Pair](?lay.pairs)) {
+        val p: *Pair = t.at[Pair](?lay.pairs, i);
+        if (p.col != last) {
+            n    = n + 1;
+            last = p.col;
+        }
+        i = i + 1;
+    }
+    ret n;
+}
+
+fun pair_head(lay: *Layout, p: *Pair) str {
+    if (subjects(lay) == 1) { ret t.f("vs {}", col(lay.v, p.against).variant); }
+    ret t.f("{}/{}", col(lay.v, p.col).variant, col(lay.v, p.against).variant);
+}
+
+fun time_cell(c: *an.Cell) str {
+    if (c.has)    { ret t.human(c.ns); }
+    if (c.absent) { ret "absent"; }
+    ret "-";
+}
+
+fun row_line(lay: *Layout, r: *Row) str {
+    val v: *View  = lay.v;
+    val b: *t.Buf = t.buf();
+    t.put(b, "  ");
+    t.put(b, t.left(t.f("  {}", r.kernel), lay.w));
+    var i: usize = 0;
+    for (i < t.len[*Column](?v.cols)) {
+        t.put(b, t.right(time_cell(an.cell(r, i)), 11));
+        i = i + 1;
+    }
+    var p: usize = 0;
+    for (p < t.len[Pair](?lay.pairs)) {
+        val pr: *Pair    = t.at[Pair](?lay.pairs, p);
+        val x:  opt[f64] = an.ratio(r, pr.col, pr.against);
+        if (sel x.some) { t.put(b, t.right(t.ratio(x.some), 10)); }
+        or              { t.put(b, t.right("-", 10)); }
+        p = p + 1;
+    }
+    val sx: opt[f64] = an.ratio(r, v.subject, v.ref);
+    t.put(b, "   ");
+    if (sel sx.some) { t.put(b, bar(sx.some)); }
+    or               { t.put(b, t.left("", 2 * BN + 1)); }
+    t.put(b, t.right(an.mark(v, r), 5));
+    ret t.text(b);
+}
+
+fun mean_line(lay: *Layout, label: str, f: an.Filter) str {
+    val v: *View  = lay.v;
+    val b: *t.Buf = t.buf();
+    t.put(b, "  ");
+    t.put(b, t.left(label, lay.w));
+    t.rep(b, " ", 11 * t.len[*Column](?v.cols)::i64);
+    var p: usize = 0;
+    for (p < t.len[Pair](?lay.pairs)) {
+        val pr: *Pair      = t.at[Pair](?lay.pairs, p);
+        val s:  an.Summary = an.geomean(v, pr.col, pr.against, f);
+        if (s.n > 0) { t.put(b, t.right(t.ratio(s.value), 10)); }
+        or           { t.put(b, t.right("-", 10)); }
+        p = p + 1;
+    }
+    t.put(b, geobar(an.geomean(v, v.subject, v.ref, f)));
+    ret t.text(b);
+}
+
+fun shown(lay: *Layout, r: *Row) bool {
+    ret lay.filter == nil || str_contains(r.kernel, lay.filter);
+}
+
+# the filter's rows as a view of their own, so every geomean covers only what is shown
+fun narrowed(v: *View, filter: str) *View {
+    if (filter == nil) { ret v; }
+    val n: *View = t.new[View]();
+    @n     = @v;
+    n.rows = t.list[Row]();
+    var i: usize = 0;
+    for (i < t.len[Row](?v.rows)) {
+        val r: *Row = t.at[Row](?v.rows, i);
+        if (str_contains(r.kernel, filter)) { t.push[Row](?n.rows, @r); }
+        i = i + 1;
+    }
+    ret n;
+}
+
+fun level_text(v: *View) str {
+    if (!t.eq(v.run.level, "baseline")) { ret v.run.level; }
+    val target: str   = v.run.target;
+    var i:      usize = 0;
+    for (target[i] != 0 && target[i] != '-') { i = i + 1; }
+    val b: *t.Buf = t.buf();
+    t.put(b, "baseline ");
+    if (target[i] == '-') { i = i + 1; }
+    for (target[i] != 0) {
+        if (target[i] == '_') { t.put(b, "-"); }
+        or {
+            var one: [2]u8;
+            one[0] = target[i];
+            one[1] = 0;
+            t.put(b, ?one[0]);
+        }
+        i = i + 1;
+    }
+    ret t.text(b);
+}
+
+# a column's toolchain with the versions of its components
+pub fun toolchain(c: *Column) str {
+    val b: *t.Buf = t.buf();
+    t.put(b, c.toolchain);
+    var i: usize = 0;
+    for (i < t.len[Var](?c.components)) {
+        val v: *Var = t.at[Var](?c.components, i);
+        i = i + 1;
+        t.putf(b, ", {} {}", v.name, v.text);
+    }
+    ret t.text(b);
+}
+
+# the language titles of the non-baseline columns, once each
+fun others_title(v: *View) str {
+    var titles: Vector[str] = t.list[str]();
+    var i:      usize       = 0;
+    for (i < t.len[*Column](?v.cols)) {
+        val c: *Column = col(v, i);
+        i = i + 1;
+        if (record.is_baseline(c)) { cnt; }
+        var seen: bool  = false;
+        var j:    usize = 0;
+        for (j < t.len[str](?titles)) {
+            if (t.eq(t.at[str](?titles, j)[0], c.title)) { seen = true; }
+            j = j + 1;
+        }
+        if (!seen) { t.push[str](?titles, c.title); }
+    }
+    if (t.len[str](?titles) == 1) { ret t.at[str](?titles, 0)[0]; }
+    ret "language";
+}
+
+fun baseline_title(v: *View) str {
+    ret col(v, v.ref).title;
+}
+
+# the header: toolchains, subject first, then the run's setup
+fun header(v: *View) str {
+    val b: *t.Buf = t.buf();
+    t.put(b, "\n  mach-bench");
+    var langs: Vector[str]   = t.list[str]();
+    var order: Vector[usize] = t.list[usize]();
+    t.push[usize](?order, v.subject);
+    var i: usize = 0;
+    for (i < t.len[*Column](?v.cols)) {
+        t.push[usize](?order, i);
+        i = i + 1;
+    }
+    var k: usize = 0;
+    for (k < t.len[usize](?order)) {
+        val c: *Column = col(v, t.at[usize](?order, k)[0]);
+        k = k + 1;
+        var seen: bool  = false;
+        var j:    usize = 0;
+        for (j < t.len[str](?langs)) {
+            if (t.eq(t.at[str](?langs, j)[0], c.lang)) { seen = true; }
+            j = j + 1;
+        }
+        if (seen) { cnt; }
+        t.push[str](?langs, c.lang);
+        t.putf(b, "  ·  {}", toolchain(c));
+    }
+    t.putf(b, "  ·  {}\n  ", v.run.host);
+    var notes: i64   = 0;
+    var n:     usize = 0;
+    for (n < t.len[*Column](?v.cols)) {
+        val c: *Column = col(v, n);
+        n = n + 1;
+        if (record.is_baseline(c) || str_len(c.note) == 0) { cnt; }
+        t.putf(b, "{}  ·  ", c.note);
+        notes = notes + 1;
+    }
+    var all: str = "all";
+    if (t.len[str](?langs) == 2) { all = "both"; }
+    t.putf(b, "best of {} rounds x {} reps  ·  {} at {}\n", v.run.rounds, v.run.reps, all, level_text(v));
+    ret t.text(b);
+}
+
+# the table for one run, as text
+# ---
+# full:   the run as measured
+# filter: show only kernels whose name contains it, nil for every kernel
+pub fun render(full: *View, filter: str) str {
+    val v:   *View  = narrowed(full, filter);
+    var lay: Layout = Layout{v: v, pairs: pairs_of(v), filter: filter};
+    lay.w = str_len("geomean (workload)")::i64;
+    var i: usize = 0;
+    for (i < t.len[Row](?v.rows)) {
+        val n: i64 = str_len(t.at[Row](?v.rows, i).kernel)::i64 + 2;
+        if (n > lay.w) { lay.w = n; }
+        i = i + 1;
+    }
+
+    val b: *t.Buf = t.buf();
+    t.put(b, header(v));
+    t.put(b, "\n  ");
+    t.put(b, t.left("kernel", lay.w));
+    var c: usize = 0;
+    for (c < t.len[*Column](?v.cols)) {
+        t.put(b, t.right(col(v, c).label, 11));
+        c = c + 1;
+    }
+    var p: usize = 0;
+    for (p < t.len[Pair](?lay.pairs)) {
+        t.put(b, t.right(pair_head(?lay, t.at[Pair](?lay.pairs, p)), 10));
+        p = p + 1;
+    }
+    t.put(b, "   ");
+    t.rep(b, " ", BN - 7);
+    t.put(b, "faster │ slower");
+    t.rep(b, " ", BN - 7);
+    t.put(b, t.right("chk", 5));
+    t.put(b, "\n");
+    val rulew: i64    = 2 + lay.w + 11 * t.len[*Column](?v.cols)::i64 + 10 * t.len[Pair](?lay.pairs)::i64 + 3 + 2 * BN + 1 + 5;
+    val rule:  *t.Buf = t.buf();
+    t.rep(rule, "-", rulew);
+    t.putf(b, "  {}\n", t.text(rule));
+
+    var prev:       str   = nil;
+    var any_absent: bool  = false;
+    var noisy:      f64   = 0.0;
+    var noisy_k:    str   = nil;
+    var r:          usize = 0;
+    for (r < t.len[Row](?v.rows)) {
+        val row: *Row = t.at[Row](?v.rows, r);
+        r = r + 1;
+        if (prev == nil || !t.eq(prev, row.group)) {
+            if (prev != nil) { t.putf(b, "{}\n\n", mean_line(?lay, "  geomean", an.Filter{group: prev})); }
+            t.putf(b, "  {}\n", row.group);
+            prev = row.group;
+        }
+        t.putf(b, "{}\n", row_line(?lay, row));
+        var k: usize = 0;
+        for (k < t.len[*Column](?v.cols)) {
+            val cl: *an.Cell = an.cell(row, k);
+            if (cl.absent) { any_absent = true; }
+            if (cl.has && cl.spread > noisy) {
+                noisy   = cl.spread;
+                noisy_k = row.kernel;
+            }
+            k = k + 1;
+        }
+    }
+    if (prev != nil) { t.putf(b, "{}\n", mean_line(?lay, "  geomean", an.Filter{group: prev})); }
+    t.putf(b, "  {}\n", t.text(rule));
+    t.putf(b, "{}\n", mean_line(?lay, "geomean (workload)", an.Filter{tier: "workload"}));
+    t.putf(b, "{}\n", mean_line(?lay, "geomean (codegen)", an.Filter{tier: "codegen"}));
+
+    # the rows furthest from parity either way, in order of ratio. a table short
+    # enough to take in whole has no use for it
+    var idx:    Vector[usize] = t.list[usize]();
+    var ratios: Vector[f64]   = t.list[f64]();
+    var q:      usize         = 0;
+    for (q < t.len[Row](?v.rows)) {
+        val x: opt[f64] = an.ratio(t.at[Row](?v.rows, q), v.subject, v.ref);
+        if (sel x.some) {
+            t.push[usize](?idx, q);
+            t.push[f64](?ratios, x.some);
+        }
+        q = q + 1;
+    }
+    val shown_n: i64 = t.len[usize](?idx)::i64;
+    if (shown_n > 2 * SN) {
+        var a: usize = 1;
+        for (a < t.len[usize](?idx)) {
+            val xi: usize = t.at[usize](?idx, a)[0];
+            val xr: f64   = t.at[f64](?ratios, a)[0];
+            var z:  usize = a;
+            for (z > 0 && t.at[f64](?ratios, z - 1)[0] > xr) {
+                t.at[usize](?idx, z)[0]  = t.at[usize](?idx, z - 1)[0];
+                t.at[f64](?ratios, z)[0] = t.at[f64](?ratios, z - 1)[0];
+                z                        = z - 1;
+            }
+            t.at[usize](?idx, z)[0]  = xi;
+            t.at[f64](?ratios, z)[0] = xr;
+            a                        = a + 1;
+        }
+        t.putf(b, "\n  standouts (vs {})\n", col(v, v.ref).variant);
+        var s: i64 = 0;
+        for (s < SN) {
+            t.putf(b, "{}\n", row_line(?lay, t.at[Row](?v.rows, t.at[usize](?idx, s::usize)[0])));
+            s = s + 1;
+        }
+        s = shown_n - SN;
+        for (s < shown_n) {
+            t.putf(b, "{}\n", row_line(?lay, t.at[Row](?v.rows, t.at[usize](?idx, s::usize)[0])));
+            s = s + 1;
+        }
+    }
+
+    t.putf(b, "\n  ratio = {} / {}  ·  lower is better  ·  1.00x is parity\n", others_title(v), baseline_title(v));
+    t.putf(b, "  bar: {} against {}  ·  log scale, {} cells a doubling  ·  an arrow runs past 4x\n", col(v, v.subject).label, col(v, v.ref).label, BN / 2);
+    t.put(b, "  chk: = bit-identical   ~ within kernel tolerance   ! disagreement\n");
+    t.put(b, "  workload rows are each language's own way of doing the job, codegen rows the same statements in every language\n");
+    if (any_absent)                       { t.put(b, "  absent: the language declares it cannot express the kernel  ·  -: not measured\n"); }
+    if (t.len[Row](?v.rows) == 0)         { t.putf(b, "\n  no kernels matched filter \"{}\"\n", filter); }
+    if (t.len[str](?full.lone) > 0)       { t.putf(b, "\n  WARNING: measured by some languages only:{}\n", list(?full.lone)); }
+    if (t.len[str](?full.mismatched) > 0) { t.putf(b, "\n  WARNING: tier unknown, or group or tier different between languages:{}\n", list(?full.mismatched)); }
+    val bad: i64 = an.disagreements(v);
+    if (bad > 0) { t.putf(b, "\n  WARNING: {} kernel(s) disagree beyond tolerance -- results are not comparable\n", bad); }
+    if (noisy > 1.25) {
+        t.putf(b, "\n  NOTE: round-to-round spread up to {}x ({}) -- machine was busy;\n        ratios survive interleaving but re-run idle for trustworthy absolutes\n", t.fixed(noisy, 2), noisy_k);
+    }
+    t.put(b, "\n");
+    ret t.text(b);
+}
+
+fun list(names: *Vector[str]) str {
+    val b: *t.Buf = t.buf();
+    var i: usize  = 0;
+    for (i < t.len[str](names)) {
+        t.putf(b, " {}", t.at[str](names, i)[0]);
+        i = i + 1;
+    }
+    ret t.text(b);
+}

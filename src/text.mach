@@ -1,0 +1,216 @@
+# the driver's one allocator and the text helpers every module shares
+#
+# the driver is a short-lived command, so everything it allocates lives in one
+# arena until it exits, and a refused allocation ends the run: there is nothing
+# useful to do without memory.
+
+use A: std.allocator;
+use std.allocator.arena;
+use std.allocator.heap;
+use std.collections.vector;
+use std.collections.vector.Vector;
+use std.format;
+use std.io.writer;
+use std.print;
+use std.process.exec;
+use std.system.panic.panic;
+use std.types.bool.bool;
+use std.types.error.err;
+use std.types.option.opt;
+use std.types.result.res;
+use std.types.size.usize;
+use std.types.string.StrError;
+use std.types.string.str;
+use std.types.string.str_copy_slice;
+use std.types.string.str_equals;
+use std.types.string.str_len;
+
+var source:       heap.Source;
+var backing_heap: heap.Heap;
+var backing:      A.Allocator;
+var store:        arena.Arena;
+
+# the allocator every module draws from
+pub var a: A.Allocator;
+
+# make the arena; called once, first thing in main
+pub fun init() {
+    heap.native_source(?source);
+    val begun: err[A.Error] = heap.init(?backing_heap, ?source, 0);
+    if (sel begun.err) { panic("mach-bench: no heap\n"); }
+    val made: err[A.Error] = heap.allocator(?backing, ?backing_heap);
+    if (sel made.err) { panic("mach-bench: no heap\n"); }
+    val opened: err[A.Error] = arena.init(?store, ?backing, 0);
+    if (sel opened.err) { panic("mach-bench: no arena\n"); }
+    val armed: err[A.Error] = arena.allocator(?a, ?store);
+    if (sel armed.err) { panic("mach-bench: no arena\n"); }
+}
+
+# end the run on a refused allocation
+#[noreturn]
+pub fun oom() {
+    panic("mach-bench: out of memory\n");
+}
+
+# report a refusal and end the run with status 2, the status of a run that
+# could not be made, as against 1 for a run whose results disagree
+#[noreturn]
+pub fun die(msg: str) {
+    print.eprintlnf("mach-bench: {}", msg);
+    exec.exit(2);
+}
+
+# one value of T on the arena, zeroed
+pub fun new[T]() *T {
+    val got: res[*T, A.Error] = A.zallocate[T](?a, 1);
+    if (sel got.err) { oom(); }
+    ret got.ok;
+}
+
+# append to a vector, ending the run when it cannot grow
+pub fun push[T](v: *Vector[T], x: T) {
+    val pushed: res[usize, A.Error] = vector.push[T](v, x);
+    if (sel pushed.err) { oom(); }
+}
+
+# the element at i of a vector the caller knows is long enough
+pub fun at[T](v: *Vector[T], i: usize) *T {
+    val got: opt[*T] = vector.get[T](v, i);
+    if (sel got.none) { panic("mach-bench: index past a vector's end\n"); }
+    ret got.some;
+}
+
+# the number of elements of a vector
+pub fun len[T](v: *Vector[T]) usize {
+    ret vector.length[T](v);
+}
+
+# an empty vector on the arena
+pub fun list[T]() Vector[T] {
+    ret vector.init[T](?a);
+}
+
+# a formatted string on the arena
+pub fun f(fmt: str, va: ...) str {
+    val made: res[str, format.FormatError] = format.sprint(?a, fmt, va...);
+    if (sel made.err) { panic("mach-bench: a format failed\n"); }
+    ret made.ok;
+}
+
+# n bytes of s from start, as a new string
+pub fun slice(s: str, start: usize, n: usize) str {
+    val made: res[str, StrError] = str_copy_slice(?a, s, start, n);
+    if (sel made.err) { oom(); }
+    ret made.ok;
+}
+
+# whether two strings hold the same bytes; nil is empty
+pub fun eq(x: str, y: str) bool {
+    ret str_equals(x, y);
+}
+
+# a growing text buffer on the arena
+# ---
+# mem: the growing memory behind w
+# w:   the writer appending to mem
+pub rec Buf {
+    mem: writer.Memory;
+    w:   writer.Writer;
+}
+
+# a new empty buffer
+pub fun buf() *Buf {
+    val b: *Buf = new[Buf]();
+    b.w = writer.memory_growing(?b.mem, ?a);
+    ret b;
+}
+
+# append a string
+pub fun put(b: *Buf, s: str) {
+    val wrote: err[writer.WriteError] = writer.write_str(?b.w, s);
+    if (sel wrote.err) { oom(); }
+}
+
+# append formatted text
+pub fun putf(b: *Buf, fmt: str, va: ...) {
+    val wrote: res[usize, format.FormatError] = format.format(?b.w, fmt, va...);
+    if (sel wrote.err) { panic("mach-bench: a format failed\n"); }
+}
+
+# append c n times
+pub fun rep(b: *Buf, c: str, n: i64) {
+    var i: i64 = 0;
+    for (i < n) {
+        put(b, c);
+        i = i + 1;
+    }
+}
+
+# the buffer's text so far; valid until the next append
+pub fun text(b: *Buf) str {
+    ret writer.memory_text(?b.mem);
+}
+
+# the buffer's length in bytes
+pub fun size(b: *Buf) usize {
+    ret b.mem.len;
+}
+
+# s right-aligned in w columns, counting bytes
+pub fun right(s: str, w: i64) str {
+    val n: i64 = str_len(s)::i64;
+    if (n >= w) { ret s; }
+    val b: *Buf = buf();
+    rep(b, " ", w - n);
+    put(b, s);
+    ret text(b);
+}
+
+# s left-aligned in w columns, counting bytes
+pub fun left(s: str, w: i64) str {
+    val n: i64 = str_len(s)::i64;
+    if (n >= w) { ret s; }
+    val b: *Buf = buf();
+    put(b, s);
+    rep(b, " ", w - n);
+    ret text(b);
+}
+
+# x to d digits after the point, rounded half away from zero
+pub fun fixed(x: f64, d: i64) str {
+    var scale: f64 = 1.0;
+    var i:     i64 = 0;
+    for (i < d) {
+        scale = scale * 10.0;
+        i     = i + 1;
+    }
+    var neg: bool = x < 0.0;
+    var v:   f64  = x;
+    if (neg) { v = 0.0 - x; }
+    val n:     u64 = (v * scale + 0.5)::u64;
+    val whole: u64 = n / scale::u64;
+    val frac:  u64 = n % scale::u64;
+    if (n == 0) { neg = 0; }
+    val b: *Buf = buf();
+    if (neg) { put(b, "-"); }
+    putf(b, "{}", whole);
+    if (d > 0) {
+        put(b, ".");
+        val digits: str = f("{}", frac);
+        rep(b, "0", d - str_len(digits)::i64);
+        put(b, digits);
+    }
+    ret text(b);
+}
+
+# a per-invocation time in the unit that suits it
+pub fun human(ns: f64) str {
+    if (ns < 1000.0)    { ret f("{} ns", fixed(ns, 1)); }
+    if (ns < 1000000.0) { ret f("{} us", fixed(ns / 1000.0, 2)); }
+    ret f("{} ms", fixed(ns / 1000000.0, 2));
+}
+
+# a ratio as the table and charts print it
+pub fun ratio(x: f64) str {
+    ret f("{}x", fixed(x, 2));
+}

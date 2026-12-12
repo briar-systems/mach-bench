@@ -1,0 +1,230 @@
+# running the built binaries interleaved and reading what they report
+#
+# every binary speaks the result protocol (doc/languages.md): given the
+# repetition count as its one argument, it writes one line per kernel,
+#
+#     <name>\t<best_ns>\t<iters>\t<checksum>\t<tol>\t<group>\t<tier>
+#
+# the binaries run round-robin rather than each to completion in turn.
+# background load drifts over a run, and a block-sequential schedule charges
+# that drift to whichever binary happened to be running, corrupting the ratios
+# and not just the absolute times. round-robin exposes every binary to the same
+# conditions, and the time kept is the fastest across rounds.
+
+use std.collections.vector.Vector;
+use std.text.parse;
+use std.types.bool.false;
+use std.types.bool.true;
+use std.types.result.res;
+use std.types.size.usize;
+use std.types.string.str;
+
+use driver.expand.Var;
+use driver.lang;
+use driver.lang.Lang;
+use driver.lang.Variant;
+use driver.proc;
+use driver.record;
+use driver.record.Column;
+use driver.record.Record;
+use driver.record.Results;
+use driver.record.Run;
+use t: driver.text;
+
+# one kernel's observations from one binary across rounds
+rec Seen {
+    kernel:   str;
+    group:    str;
+    tier:     str;
+    iters:    i64;
+    tol:      f64;
+    checksum: f64;
+    best:     f64;
+    worst:    f64;
+}
+
+fun field(line: str, start: usize, end: usize) str {
+    ret t.slice(line, start, end - start);
+}
+
+fun number(v: *Variant, s: str) f64 {
+    val got: res[f64, parse.ParseError] = parse.parse_f64(s);
+    if (sel got.err) { t.die(t.f("{} {} wrote \"{}\" where a number belongs", v.lang.name, v.id, s)); }
+    ret got.ok;
+}
+
+fun integer(v: *Variant, s: str) i64 {
+    val got: res[i64, parse.ParseError] = parse.parse_i64_exact(s, 10);
+    if (sel got.err) { t.die(t.f("{} {} wrote \"{}\" where an integer belongs", v.lang.name, v.id, s)); }
+    ret got.ok;
+}
+
+# fold one round's output into what a binary has reported so far
+fun absorb(v: *Variant, text: str, seen: *Vector[Seen]) {
+    var i: usize = 0;
+    for (text[i] != 0) {
+        var j: usize = i;
+        for (text[j] != 0 && text[j] != '\n') { j = j + 1; }
+        var end: usize = j;
+        if (end > i && text[end - 1] == '\r') { end = end - 1; }
+        if (end > i)                          { line(v, field(text, i, end), seen); }
+        i = j;
+        if (text[i] == '\n') { i = i + 1; }
+    }
+}
+
+fun line(v: *Variant, l: str, seen: *Vector[Seen]) {
+    var parts: Vector[str] = t.list[str]();
+    var i:     usize       = 0;
+    var s:     usize       = 0;
+    for {
+        if (l[i] == '\t' || l[i] == 0) {
+            t.push[str](?parts, field(l, s, i));
+            if (l[i] == 0) { brk; }
+            s = i + 1;
+        }
+        i = i + 1;
+    }
+    if (t.len[str](?parts) != 7) { t.die(t.f("{} {} wrote a line of {} fields, not 7: {}", v.lang.name, v.id, t.len[str](?parts), l)); }
+    val name:  str = t.at[str](?parts, 0)[0];
+    val iters: i64 = integer(v, t.at[str](?parts, 2)[0]);
+    if (iters < 1) { t.die(t.f("{} {} reports {} iterations for {}", v.lang.name, v.id, iters, name)); }
+    val per: f64   = integer(v, t.at[str](?parts, 1)[0])::f64 / iters::f64;
+    var k:   usize = 0;
+    for (k < t.len[Seen](seen)) {
+        val e: *Seen = t.at[Seen](seen, k);
+        if (t.eq(e.kernel, name)) {
+            if (per < e.best)  { e.best = per; }
+            if (per > e.worst) { e.worst = per; }
+            e.checksum = number(v, t.at[str](?parts, 3)[0]);
+            ret;
+        }
+        k = k + 1;
+    }
+    t.push[Seen](seen, Seen{
+        kernel:   name,
+        group:    t.at[str](?parts, 5)[0],
+        tier:     t.at[str](?parts, 6)[0],
+        iters:    iters,
+        tol:      number(v, t.at[str](?parts, 4)[0]),
+        checksum: number(v, t.at[str](?parts, 3)[0]),
+        best:     per,
+        worst:    per,
+    });
+}
+
+# run every variant round-robin and add the run's records to `into`
+# ---
+# langs: the languages taking part, baseline first, each with its variants built
+# run:   the run's description, filled in by the caller
+# out:   the directory the round outputs are written to
+# into:  the results the run's columns and records are added to
+pub fun measure(langs: *Vector[*Lang], run: *Run, out: str, into: *Results) {
+    proc.mkdir(out);
+    var all: Vector[*Variant] = t.list[*Variant]();
+    var i:   usize            = 0;
+    for (i < t.len[*Lang](langs)) {
+        val l: *Lang = t.at[*Lang](langs, i)[0];
+        var j: usize = 0;
+        for (j < t.len[*Variant](?l.variants)) {
+            t.push[*Variant](?all, t.at[*Variant](?l.variants, j)[0]);
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+    var seen: Vector[Vector[Seen]] = t.list[Vector[Seen]]();
+    var n:    usize                = 0;
+    for (n < t.len[*Variant](?all)) {
+        t.push[Vector[Seen]](?seen, t.list[Seen]());
+        n = n + 1;
+    }
+    var none: Vector[Var] = t.list[Var]();
+    var rd:   i64         = 1;
+    for (rd <= run.rounds) {
+        var k: usize = 0;
+        for (k < t.len[*Variant](?all)) {
+            val v:    *Variant    = t.at[*Variant](?all, k)[0];
+            val file: str         = proc.join(out, t.f("{}.{}.{}.tsv", v.lang.name, v.id, rd));
+            var argv: Vector[str] = t.list[str]();
+            t.push[str](?argv, v.exe);
+            t.push[str](?argv, t.f("{}", run.reps));
+            val code: i64 = proc.run_to(?argv, ?none, file);
+            if (code != 0) { t.die(t.f("{} exited with {}", proc.show(?argv), code)); }
+            absorb(v, proc.read(file), t.at[Vector[Seen]](?seen, k));
+            k = k + 1;
+        }
+        rd = rd + 1;
+    }
+
+    t.push[*Run](?into.runs, run);
+    var m: usize = 0;
+    for (m < t.len[*Variant](?all)) {
+        val v:   *Variant = t.at[*Variant](?all, m)[0];
+        val l:   *Lang    = v.lang;
+        val col: *Column  = t.new[Column]();
+        col.run        = run;
+        col.lang       = l.name;
+        col.title      = l.title;
+        col.role       = l.role;
+        col.variant    = v.id;
+        col.label      = v.label;
+        col.note       = v.note;
+        col.reference  = t.eq(l.role, "baseline") && lang.reference(l) == v;
+        col.toolchain  = l.toolchain;
+        col.components = l.components;
+        col.codegen    = v.codegen;
+        col.workload   = v.workload;
+        t.push[*Column](?into.cols, col);
+        val got: *Vector[Seen] = t.at[Vector[Seen]](?seen, m);
+        var q:   usize         = 0;
+        for (q < t.len[Seen](got)) {
+            val e: *Seen = t.at[Seen](got, q);
+            q = q + 1;
+            # a variant that does not serve a tier leaves its kernels to one that does
+            if (t.eq(e.tier, "codegen") && !v.codegen)   { cnt; }
+            if (t.eq(e.tier, "workload") && !v.workload) { cnt; }
+            t.push[Record](?into.records, Record{
+                col:      col,
+                kernel:   e.kernel,
+                group:    e.group,
+                tier:     e.tier,
+                absent:   false,
+                iters:    e.iters,
+                ns:       e.best,
+                spread:   e.worst / e.best,
+                checksum: e.checksum,
+                tol:      e.tol,
+            });
+        }
+        # a declared absence is a result too: the language cannot express the kernel
+        var z: usize = 0;
+        for (z < t.len[str](?l.absent)) {
+            val name: str = t.at[str](?l.absent, z)[0];
+            z = z + 1;
+            t.push[Record](?into.records, Record{col: col, kernel: name, absent: true});
+        }
+        m = m + 1;
+    }
+    describe_absences(into, run);
+}
+
+# give an absent record the group and tier the kernel has where it was measured
+fun describe_absences(r: *Results, run: *Run) {
+    var i: usize = 0;
+    for (i < t.len[Record](?r.records)) {
+        val a: *Record = t.at[Record](?r.records, i);
+        i = i + 1;
+        if (!a.absent || a.col.run != run) { cnt; }
+        var j: usize = 0;
+        for (j < t.len[Record](?r.records)) {
+            val b: *Record = t.at[Record](?r.records, j);
+            j = j + 1;
+            if (b.absent || b.col.run != run || !t.eq(b.kernel, a.kernel)) { cnt; }
+            a.group = b.group;
+            a.tier  = b.tier;
+            a.tol   = b.tol;
+            a.iters = b.iters;
+            brk;
+        }
+    }
+}

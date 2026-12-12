@@ -1,6 +1,6 @@
 # the benchmark kernels
 #
-# each kernel mirrors its counterpart in c/kernels.c statement for statement.
+# each kernel mirrors its counterpart in lang/c/kernels.c statement for statement.
 # they live in their own module so the timing loop in bench.harness cannot
 # inline through them or hoist them out.
 
@@ -11,7 +11,7 @@ use d: bench.data;
 use h: bench.harness;
 
 # every kernel, and every function a kernel calls, starts on a 64-byte boundary,
-# so where one lands does not depend on the code linked ahead of it. c/kernels.c
+# so where one lands does not depend on the code linked ahead of it. lang/c/kernels.c
 # is built with -falign-functions=64 for the same reason. the loop inside is
 # placed by the compiler, and stays part of what a row measures
 val KERNEL_ALIGN: i64 = 64;
@@ -634,7 +634,7 @@ fun k_tree_sum() f64 {
 }
 
 # Mach-idiomatic error handling: res[i64, StepError] checked every iteration on
-# a path that never fails. c/kernels.c uses an int status plus an
+# a path that never fails. lang/c/kernels.c uses an int status plus an
 # out-parameter, so this measures each language's ordinary error-propagation
 # idiom
 tag StepError: u8 { negative; }
@@ -672,7 +672,7 @@ fun step_wide(v: i32, at: i64) res[i64, Fault] {
 }
 
 # the same error path with a three-word error record and a callee neither side
-# may inline. c/kernels.c uses a status and two out-parameters, so this
+# may inline. lang/c/kernels.c uses a status and two out-parameters, so this
 # measures what each language's convention costs when the call is a real one
 #[align(KERNEL_ALIGN)]
 fun k_result_wide() f64 {
@@ -687,7 +687,7 @@ fun k_result_wide() f64 {
     ret acc::f64;
 }
 
-# a `tag` read with `sel`. c/kernels.c reads a tagged union with a switch
+# a `tag` read with `sel`. lang/c/kernels.c reads a tagged union with a switch
 #[align(KERNEL_ALIGN)]
 fun k_tag_dispatch() f64 {
     var acc: i64 = 0;
@@ -711,7 +711,7 @@ fun k_tag_dispatch() f64 {
 }
 
 # saxpy written with explicit vectors over array windows -- vector lowering
-# with the autovectoriser taken out of it. c/kernels.c uses the GCC vector
+# with the autovectoriser taken out of it. lang/c/kernels.c uses the GCC vector
 # extension
 #[align(KERNEL_ALIGN)]
 fun k_vec_saxpy() f64 {
@@ -759,71 +759,71 @@ fun consume(cmp: Compare, a: *i32, n: i64) i64 {
     ret acc;
 }
 
-# a mach comparator handed to a consumer of the platform's convention. c/kernels.c calls the same comparator through
+# a mach comparator handed to a consumer of the platform's convention. lang/c/kernels.c calls the same comparator through
 # a function pointer
 #[align(KERNEL_ALIGN)]
 fun k_cb_crossed() f64 {
     ret consume(cmp_mach, ?d.i32_a[0], d.N_SMALL)::f64;
 }
 
-# the comparator marked `#[convention("platform")]`, handed over directly. c/kernels.c is the same code as
+# the comparator marked `#[convention("platform")]`, handed over directly. lang/c/kernels.c is the same code as
 # cb_crossed
 #[align(KERNEL_ALIGN)]
 fun k_cb_platform() f64 {
     ret consume(cmp_platform, ?d.i32_a[0], d.N_SMALL)::f64;
 }
 
-# the registry, in the same order as c/kernels.c.
+# the registry, in the same order as lang/c/kernels.c.
 # adding a kernel means bumping REGISTRY_LEN and adding the matching entry in
-# c/kernels.c -- the two registries must stay name-for-name identical.
+# lang/c/kernels.c -- the two registries must stay name-for-name identical.
 pub val REGISTRY_LEN: i64 = 38;
 
 val G_LOOPS:   str = "array loops";
 val G_GENERAL: str = "general codegen";
 val G_IDIOMS:  str = "idioms";
 
-val LIKE:  str = "like";
-val IDIOM: str = "idiom";
+val CODEGEN:  str = "codegen";
+val WORKLOAD: str = "workload";
 
 pub val REGISTRY: [REGISTRY_LEN]h.Kernel = [REGISTRY_LEN]h.Kernel{
-    h.Kernel{name: "f32_saxpy", fn: k_f32_saxpy, iters: 100, tol: 0.0, group: G_LOOPS, basis: LIKE},
-    h.Kernel{name: "f64_dot", fn: k_f64_dot, iters: 100, tol: 0.0, group: G_LOOPS, basis: LIKE},
-    h.Kernel{name: "f32_norm", fn: k_f32_norm, iters: 100, tol: 0.001, group: G_LOOPS, basis: LIKE},
-    h.Kernel{name: "i32_madd", fn: k_i32_madd, iters: 100, tol: 0.0, group: G_LOOPS, basis: LIKE},
-    h.Kernel{name: "u8_count", fn: k_u8_count, iters: 50, tol: 0.0, group: G_LOOPS, basis: LIKE},
-    h.Kernel{name: "u64_fnv1a", fn: k_u64_fnv1a, iters: 10, tol: 0.0, group: G_LOOPS, basis: LIKE},
-    h.Kernel{name: "i32_filter_sum", fn: k_i32_filter_sum, iters: 100, tol: 0.0, group: G_LOOPS, basis: LIKE},
-    h.Kernel{name: "i64_prefix_sum", fn: k_i64_prefix_sum, iters: 100, tol: 0.0, group: G_LOOPS, basis: LIKE},
-    h.Kernel{name: "f32_matmul", fn: k_f32_matmul, iters: 10, tol: 0.0001, group: G_LOOPS, basis: LIKE},
-    h.Kernel{name: "stream_triad", fn: k_stream_triad, iters: 5, tol: 0.0, group: G_LOOPS, basis: LIKE},
-    h.Kernel{name: "f32_stencil", fn: k_f32_stencil, iters: 100, tol: 0.0, group: G_LOOPS, basis: LIKE},
-    h.Kernel{name: "u8_to_f32", fn: k_u8_to_f32, iters: 100, tol: 0.0, group: G_LOOPS, basis: LIKE},
-    h.Kernel{name: "u8_sum", fn: k_u8_sum, iters: 50, tol: 0.0, group: G_LOOPS, basis: LIKE},
-    h.Kernel{name: "bulk_copy", fn: k_bulk_copy, iters: 100, tol: 0.0, group: G_LOOPS, basis: LIKE},
-    h.Kernel{name: "bulk_fill", fn: k_bulk_fill, iters: 100, tol: 0.0, group: G_LOOPS, basis: LIKE},
-    h.Kernel{name: "copy_short", fn: k_copy_short, iters: 50, tol: 0.0, group: G_LOOPS, basis: LIKE},
-    h.Kernel{name: "limb_add", fn: k_limb_add, iters: 100, tol: 0.0, group: G_LOOPS, basis: LIKE},
-    h.Kernel{name: "hash_mix", fn: k_hash_mix, iters: 50, tol: 0.0, group: G_LOOPS, basis: LIKE},
+    h.Kernel{name: "f32_saxpy", fn: k_f32_saxpy, iters: 100, tol: 0.0, group: G_LOOPS, tier: CODEGEN},
+    h.Kernel{name: "f64_dot", fn: k_f64_dot, iters: 100, tol: 0.0, group: G_LOOPS, tier: CODEGEN},
+    h.Kernel{name: "f32_norm", fn: k_f32_norm, iters: 100, tol: 0.001, group: G_LOOPS, tier: CODEGEN},
+    h.Kernel{name: "i32_madd", fn: k_i32_madd, iters: 100, tol: 0.0, group: G_LOOPS, tier: CODEGEN},
+    h.Kernel{name: "u8_count", fn: k_u8_count, iters: 50, tol: 0.0, group: G_LOOPS, tier: CODEGEN},
+    h.Kernel{name: "u64_fnv1a", fn: k_u64_fnv1a, iters: 10, tol: 0.0, group: G_LOOPS, tier: CODEGEN},
+    h.Kernel{name: "i32_filter_sum", fn: k_i32_filter_sum, iters: 100, tol: 0.0, group: G_LOOPS, tier: CODEGEN},
+    h.Kernel{name: "i64_prefix_sum", fn: k_i64_prefix_sum, iters: 100, tol: 0.0, group: G_LOOPS, tier: CODEGEN},
+    h.Kernel{name: "f32_matmul", fn: k_f32_matmul, iters: 10, tol: 0.0001, group: G_LOOPS, tier: CODEGEN},
+    h.Kernel{name: "stream_triad", fn: k_stream_triad, iters: 5, tol: 0.0, group: G_LOOPS, tier: CODEGEN},
+    h.Kernel{name: "f32_stencil", fn: k_f32_stencil, iters: 100, tol: 0.0, group: G_LOOPS, tier: CODEGEN},
+    h.Kernel{name: "u8_to_f32", fn: k_u8_to_f32, iters: 100, tol: 0.0, group: G_LOOPS, tier: CODEGEN},
+    h.Kernel{name: "u8_sum", fn: k_u8_sum, iters: 50, tol: 0.0, group: G_LOOPS, tier: CODEGEN},
+    h.Kernel{name: "bulk_copy", fn: k_bulk_copy, iters: 100, tol: 0.0, group: G_LOOPS, tier: CODEGEN},
+    h.Kernel{name: "bulk_fill", fn: k_bulk_fill, iters: 100, tol: 0.0, group: G_LOOPS, tier: CODEGEN},
+    h.Kernel{name: "copy_short", fn: k_copy_short, iters: 50, tol: 0.0, group: G_LOOPS, tier: CODEGEN},
+    h.Kernel{name: "limb_add", fn: k_limb_add, iters: 100, tol: 0.0, group: G_LOOPS, tier: CODEGEN},
+    h.Kernel{name: "hash_mix", fn: k_hash_mix, iters: 50, tol: 0.0, group: G_LOOPS, tier: CODEGEN},
 
-    h.Kernel{name: "call_indirect", fn: k_call_indirect, iters: 50, tol: 0.0, group: G_GENERAL, basis: LIKE},
-    h.Kernel{name: "rec_particle", fn: k_rec_particle, iters: 50, tol: 0.0, group: G_GENERAL, basis: LIKE},
-    h.Kernel{name: "list_walk", fn: k_list_walk, iters: 20, tol: 0.0, group: G_GENERAL, basis: LIKE},
-    h.Kernel{name: "branch_dispatch", fn: k_branch_dispatch, iters: 10, tol: 0.0, group: G_GENERAL, basis: LIKE},
-    h.Kernel{name: "sort_blocks", fn: k_sort_blocks, iters: 20, tol: 0.0, group: G_GENERAL, basis: LIKE},
-    h.Kernel{name: "recurse_fib", fn: k_recurse_fib, iters: 5, tol: 0.0, group: G_GENERAL, basis: LIKE},
-    h.Kernel{name: "str_search", fn: k_str_search, iters: 20, tol: 0.0, group: G_GENERAL, basis: LIKE},
-    h.Kernel{name: "binsearch", fn: k_binsearch, iters: 20, tol: 0.0, group: G_GENERAL, basis: LIKE},
-    h.Kernel{name: "call_direct", fn: k_call_direct, iters: 50, tol: 0.0, group: G_GENERAL, basis: LIKE},
-    h.Kernel{name: "rec_return", fn: k_rec_return, iters: 5, tol: 0.0, group: G_GENERAL, basis: LIKE},
-    h.Kernel{name: "rec_update", fn: k_rec_update, iters: 100, tol: 0.0, group: G_GENERAL, basis: LIKE},
-    h.Kernel{name: "op_dispatch", fn: k_op_dispatch, iters: 10, tol: 0.0, group: G_GENERAL, basis: LIKE},
-    h.Kernel{name: "parse_ints", fn: k_parse_ints, iters: 10, tol: 0.0, group: G_GENERAL, basis: LIKE},
-    h.Kernel{name: "tree_sum", fn: k_tree_sum, iters: 20, tol: 0.0, group: G_GENERAL, basis: LIKE},
-    h.Kernel{name: "cb_crossed", fn: k_cb_crossed, iters: 20, tol: 0.0, group: G_GENERAL, basis: LIKE},
-    h.Kernel{name: "cb_platform", fn: k_cb_platform, iters: 20, tol: 0.0, group: G_GENERAL, basis: LIKE},
+    h.Kernel{name: "call_indirect", fn: k_call_indirect, iters: 50, tol: 0.0, group: G_GENERAL, tier: CODEGEN},
+    h.Kernel{name: "rec_particle", fn: k_rec_particle, iters: 50, tol: 0.0, group: G_GENERAL, tier: CODEGEN},
+    h.Kernel{name: "list_walk", fn: k_list_walk, iters: 20, tol: 0.0, group: G_GENERAL, tier: CODEGEN},
+    h.Kernel{name: "branch_dispatch", fn: k_branch_dispatch, iters: 10, tol: 0.0, group: G_GENERAL, tier: CODEGEN},
+    h.Kernel{name: "sort_blocks", fn: k_sort_blocks, iters: 20, tol: 0.0, group: G_GENERAL, tier: CODEGEN},
+    h.Kernel{name: "recurse_fib", fn: k_recurse_fib, iters: 5, tol: 0.0, group: G_GENERAL, tier: CODEGEN},
+    h.Kernel{name: "str_search", fn: k_str_search, iters: 20, tol: 0.0, group: G_GENERAL, tier: CODEGEN},
+    h.Kernel{name: "binsearch", fn: k_binsearch, iters: 20, tol: 0.0, group: G_GENERAL, tier: CODEGEN},
+    h.Kernel{name: "call_direct", fn: k_call_direct, iters: 50, tol: 0.0, group: G_GENERAL, tier: CODEGEN},
+    h.Kernel{name: "rec_return", fn: k_rec_return, iters: 5, tol: 0.0, group: G_GENERAL, tier: CODEGEN},
+    h.Kernel{name: "rec_update", fn: k_rec_update, iters: 100, tol: 0.0, group: G_GENERAL, tier: CODEGEN},
+    h.Kernel{name: "op_dispatch", fn: k_op_dispatch, iters: 10, tol: 0.0, group: G_GENERAL, tier: CODEGEN},
+    h.Kernel{name: "parse_ints", fn: k_parse_ints, iters: 10, tol: 0.0, group: G_GENERAL, tier: CODEGEN},
+    h.Kernel{name: "tree_sum", fn: k_tree_sum, iters: 20, tol: 0.0, group: G_GENERAL, tier: CODEGEN},
+    h.Kernel{name: "cb_crossed", fn: k_cb_crossed, iters: 20, tol: 0.0, group: G_GENERAL, tier: CODEGEN},
+    h.Kernel{name: "cb_platform", fn: k_cb_platform, iters: 20, tol: 0.0, group: G_GENERAL, tier: CODEGEN},
 
-    h.Kernel{name: "result_chain", fn: k_result_chain, iters: 100, tol: 0.0, group: G_IDIOMS, basis: IDIOM},
-    h.Kernel{name: "result_wide", fn: k_result_wide, iters: 50, tol: 0.0, group: G_IDIOMS, basis: IDIOM},
-    h.Kernel{name: "tag_dispatch", fn: k_tag_dispatch, iters: 50, tol: 0.0, group: G_IDIOMS, basis: IDIOM},
-    h.Kernel{name: "vec_saxpy", fn: k_vec_saxpy, iters: 100, tol: 0.0, group: G_IDIOMS, basis: IDIOM}
+    h.Kernel{name: "result_chain", fn: k_result_chain, iters: 100, tol: 0.0, group: G_IDIOMS, tier: WORKLOAD},
+    h.Kernel{name: "result_wide", fn: k_result_wide, iters: 50, tol: 0.0, group: G_IDIOMS, tier: WORKLOAD},
+    h.Kernel{name: "tag_dispatch", fn: k_tag_dispatch, iters: 50, tol: 0.0, group: G_IDIOMS, tier: WORKLOAD},
+    h.Kernel{name: "vec_saxpy", fn: k_vec_saxpy, iters: 100, tol: 0.0, group: G_IDIOMS, tier: WORKLOAD}
 };
