@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-11
+
+### Added
+- `cb_crossed` and `cb_platform` in `general codegen`: a qsort-style
+  comparator handed to a consumer that takes a `#[convention("platform")]`
+  function type, once as plain mach code and once marked platform, so a row
+  shows what crossing mach's own convention costs at a callback (#58).
+
 ## [0.5.1] - 2026-12-11
 
 ### Changed
@@ -154,7 +162,9 @@ First release.
   binary it found first, so a tree holding an `--all-targets` build no longer
   runs a darwin binary on linux (#3).
 
-[Unreleased]: https://github.com/briar-systems/mach-bench/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/briar-systems/mach-bench/compare/v0.5.2...HEAD
+[0.5.2]: https://github.com/briar-systems/mach-bench/compare/v0.5.1...v0.5.2
+[0.5.1]: https://github.com/briar-systems/mach-bench/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/briar-systems/mach-bench/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/briar-systems/mach-bench/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/briar-systems/mach-bench/compare/v0.3.0...v0.4.0
