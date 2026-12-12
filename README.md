@@ -5,9 +5,10 @@ same kernels in Mach, C, Rust, Zig and Go on the same data at the same
 instruction-set level, and reports each language's time as a ratio against
 C's. Lower is faster, and 1.00x is parity.
 
-Every release runs the suite on each primary GitHub-hosted runner. The
-headline is the workload tier, each language's own way of doing the job at its
-standard release settings. The codegen tier holds the same statements in every
+Every release of mach-bench, mach or mach-std runs the suite on each primary
+GitHub-hosted runner against the newest mach and std. The headline is the
+workload tier, each language's own way of doing the job at its standard release
+settings. The codegen tier holds the same statements in every
 language. The latest results are at
 [machlang.org/performance](https://machlang.org/performance), and each release
 attaches them, never binaries:
@@ -19,7 +20,8 @@ attaches them, never binaries:
 
 You need `mach` and a C compiler on `PATH`. Rust (`rustc`), Zig (`zig`) and Go
 (`go`) are measured when they are on `PATH` and skipped with a note when not.
-CI pins the versions a release measures (see
+A release measures the newest mach and std releases, resolved when it runs, and
+pins the peer toolchains (see [doc/results.md](doc/results.md#releases) and
 [doc/languages.md](doc/languages.md#the-languages)).
 
 ```sh

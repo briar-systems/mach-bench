@@ -1,49 +1,115 @@
 name: Release
 
+# a code release is a pushed tag. mach's and mach-std's cd.yml dispatch this
+# workflow on main once a release of theirs publishes, and that run measures
+# the newest of both, publishing only when the latest results measured
+# something else
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+# tag runs and dispatched runs never share a group, so a dispatch never
+# displaces a code release. a newer pending dispatch replacing an older one
+# loses nothing, since each resolves the newest versions itself
 concurrency:
-  group: release-${{ github.ref }}
+  group: ${{ github.event_name == 'push' && format('release-{0}', github.ref) || 'results' }}
   cancel-in-progress: false
 
 jobs:
-  verify:
+  # what the run measures: the newest mach in mach.toml's range and the newest
+  # std in lang/mach's, resolved now and never committed, and the release that
+  # publishes it. a code release is its own tag. any other run publishes on
+  # main's head under build metadata naming the versions, as
+  # v0.8.1+mach.8.2.0.std.10.10.0
+  resolve:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    outputs:
+      mach: ${{ steps.resolve.outputs.mach }}
+      std: ${{ steps.resolve.outputs.std }}
+      tag: ${{ steps.resolve.outputs.tag }}
+      title: ${{ steps.resolve.outputs.title }}
+      run: ${{ steps.resolve.outputs.run }}
     steps:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
-      - env:
-          TAG: ${{ github.ref_name }}
+      - name: install mach
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
-          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::tag $TAG is not on main"; exit 1; }
+          export MACH_VERSION="$(awk -F'"' '/^\[/{p=($0=="[project]")} p&&/^mach[ \t]*=/{print $2; exit}' mach.toml)"
+          [ -n "$MACH_VERSION" ] || { echo "::error::mach.toml has no [project].mach range"; exit 1; }
+          export MACH_INSTALL_DIR="$RUNNER_TEMP/mach"
+          curl -fsSL "https://raw.githubusercontent.com/briar-systems/mach/main/dist/install.sh" | sh
+          echo "$MACH_INSTALL_DIR" >> "$GITHUB_PATH"
+      - id: resolve
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          REF_NAME: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
           version=$(python3 -c 'import tomllib; print(tomllib.load(open("mach.toml", "rb"))["project"]["version"])')
-          [ "$TAG" = "v$version" ] || { echo "::error::tag $TAG does not match mach.toml version $version"; exit 1; }
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::$REF is not on main"; exit 1; }
+          mach=$(mach --version | head -n 1)
+          mach dep update lang/mach std
+          std=$(python3 -c 'import tomllib; print(tomllib.load(open("lang/mach/dep/std/mach.toml", "rb"))["project"]["version"])')
+          if [ "$EVENT" = push ]; then
+            [ "$REF_NAME" = "v$version" ] || { echo "::error::tag $REF_NAME does not match mach.toml version $version"; exit 1; }
+            tag=$REF_NAME
+            title=$REF_NAME
+          else
+            [ "$REF" = refs/heads/main ] || { echo "::error::a results release runs on main, not $REF"; exit 1; }
+            tag="v$version+mach.$mach.std.$std"
+            title="mach-bench $version: mach $mach, std $std"
+          fi
+          # a code release always runs. any other run only when the latest
+          # results measured something else, read from its records, since a
+          # code release's tag names no versions
+          run=true
+          if [ "$EVENT" != push ]; then
+            latest=$(gh release view -R "$GITHUB_REPOSITORY" --json tagName -q .tagName)
+            gh release download "$latest" -R "$GITHUB_REPOSITORY" -p results.json -O "$RUNNER_TEMP/latest.json"
+            measured=$(python3 -c 'import json, sys; print(" ".join(sorted({r["toolchain"] + "/" + r["components"].get("std", "") for r in json.load(open(sys.argv[1]))["records"] if r["lang"] == "mach"})))' "$RUNNER_TEMP/latest.json")
+            if [ "$measured" = "mach $mach/$std" ]; then
+              run=false
+              echo "$latest already measured mach $mach and std $std"
+            else
+              echo "$latest measured $measured"
+            fi
+          fi
+          [ "$run" = false ] || echo "measuring mach $mach and std $std, published as $tag"
+          { echo "mach=$mach"; echo "std=$std"; echo "tag=$tag"; echo "title=$title"; echo "run=$run"; } >> "$GITHUB_OUTPUT"
 
   # the hosts the driver runs on, tested natively, then the suite on every
-  # primary runner, merged: the results are what a release publishes
+  # primary runner against the resolved mach and std, merged: the results are
+  # what a release publishes
   ci:
-    needs: verify
+    needs: resolve
+    if: needs.resolve.outputs.run == 'true'
     uses: ./.github/workflows/ci.yml
     with:
       profile: release
       runners: '["ubuntu-latest", "windows-latest", "macos-15-intel"]'
       bench: primary
+      mach: ${{ needs.resolve.outputs.mach }}
+      std: ${{ needs.resolve.outputs.std }}
 
   publish:
-    needs: [verify, ci]
+    needs: [resolve, ci]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
       # results, never binaries
       - uses: actions/download-artifact@v8
         with:
@@ -51,17 +117,42 @@ jobs:
           path: results
       - env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          EVENT: ${{ github.event_name }}
+          MACH: ${{ needs.resolve.outputs.mach }}
+          STD: ${{ needs.resolve.outputs.std }}
+          TAG: ${{ needs.resolve.outputs.tag }}
+          TITLE: ${{ needs.resolve.outputs.title }}
         run: |
-          # a doubled tag push waits on the concurrency group, then finds the release
+          # a doubled run waits on the concurrency group, then finds the release
           if gh release view "$TAG" > /dev/null 2>&1; then
             echo "release $TAG already exists"
             exit 0
           fi
-          # notes are the changelog section for this version when there is one
-          notes=$(awk -v v="${TAG#v}" '/^## \[/ { on = index($0, "[" v "]") > 0; next } on' CHANGELOG.md 2>/dev/null || true)
-          flags=(--verify-tag --title "$TAG" --draft)
-          [ -n "$notes" ] && flags+=(--notes "$notes") || flags+=(--generate-notes)
-          case "$TAG" in *-*) flags+=(--prerelease) ;; esac
-          gh release create "$TAG" results/* "${flags[@]}"
-          gh release edit "$TAG" --draft=false
+          # the tag names the versions, so every mach record must carry them
+          python3 - results/results.json "mach $MACH" "$STD" <<'PY'
+          import json, sys
+          path, toolchain, std = sys.argv[1:]
+          found = {(r["toolchain"], r["components"].get("std")) for r in json.load(open(path))["records"] if r["lang"] == "mach"}
+          if found != {(toolchain, std)}:
+              sys.exit(f"::error::results measured {sorted(found)}, not {toolchain} with std {std}")
+          PY
+          if [ "$EVENT" = push ]; then
+            # notes are the changelog section for this version when there is one
+            notes=$(awk -v v="${TAG#v}" '/^## \[/ { on = index($0, "[" v "]") > 0; next } on' CHANGELOG.md 2>/dev/null || true)
+            flags=(--verify-tag --draft)
+            [ -n "$notes" ] && flags+=(--notes "$notes") || flags+=(--generate-notes)
+          else
+            flags=(--target "$GITHUB_SHA" --draft --notes "The suite at $GITHUB_SHA, measuring mach $MACH and std $STD.")
+          fi
+          # a results release shares its commit and its semver precedence with
+          # the code release, so the newest is named latest rather than ranked.
+          # a dispatched run that finishes after a code release of newer code
+          # still publishes, but leaves that release latest
+          latest=(--latest)
+          case "${TAG%%+*}" in *-*) flags+=(--prerelease); latest=() ;; esac
+          if [ "$EVENT" != push ]; then
+            current=$(gh release view --json tagName -q .tagName)
+            git merge-base --is-ancestor "$(git rev-parse "refs/tags/$current^{commit}")" "$GITHUB_SHA" || latest=(--latest=false)
+          fi
+          gh release create "$TAG" results/* --title "$TITLE" "${flags[@]}"
+          gh release edit "$TAG" --draft=false "${latest[@]}"
