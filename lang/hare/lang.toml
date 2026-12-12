@@ -1,0 +1,63 @@
+# Hare, a peer. see doc/languages.md for the contract this file fills in.
+
+[lang]
+title = "Hare"
+role = "peer"
+
+[absent]
+vec_saxpy = "hare has no vector type to write four lanes with"
+
+[compiler]
+env = "HARE"
+probe = ["hare"]
+version = ["{compiler}", "version"]
+
+# hare build -R is the release build: it leaves out the debug module and keeps
+# every bounds and nil check, which is how hare ships. the codegen kernels index
+# through unbounded array pointers, *[*]T, hare's one unchecked spelling, so the
+# codegen rows are the same statements with the checks off. harec lowers to qbe,
+# which has no optimisation levels and never inlines, so the harness's calls
+# through function values stay calls. hare cannot align functions, so the
+# codegen kernels are not on 64-byte boundaries as the c and mach ones are.
+# hare finds the program's modules under the directory it runs in, so the
+# build runs in the source tree, and its cache goes in the work directory
+[build]
+dir = "{src}"
+run = [["{compiler}", "build", "-R", "-o", "{work}/bench{exe}", "."]]
+exe = "{work}/bench{exe}"
+
+[asm]
+run = [["{compiler}", "build", "-R", "-t", "s", "-o", "{work}/kernels.s", "codegen"]]
+out = "{work}/kernels.s"
+
+# qbe emits the architecture's baseline and nothing above it
+[level.baseline]
+
+[level.x86-64-v2]
+absent = "qbe emits the architecture's baseline only"
+
+[level.x86-64-v3]
+absent = "qbe emits the architecture's baseline only"
+
+[level.x86-64-v4]
+absent = "qbe emits the architecture's baseline only"
+
+# hare targets linux and the BSDs, not darwin or windows
+[target.darwin-x86_64]
+absent = "hare does not target darwin"
+
+[target.darwin-aarch64]
+absent = "hare does not target darwin"
+
+[target.windows-x86_64]
+absent = "hare does not target windows"
+
+[target.windows-aarch64]
+absent = "hare does not target windows"
+
+# no fast-math or native variant: hare has neither switch, so those runs leave
+# hare out
+[variant.release]
+label = "hare"
+note = "hare build -R"
+env = { HARECACHE = "{work}/cache" }

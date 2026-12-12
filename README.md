@@ -1,7 +1,7 @@
 # mach-bench
 
 How fast is [Mach](https://github.com/briar-systems/mach)? mach-bench runs the
-same kernels in Mach, C, C++, Rust, Zig and Go on the same data at the same
+same kernels in Mach, C, C++, Rust, Zig, Go and Hare on the same data at the same
 instruction-set level, and reports each language's time as a ratio against
 C's. Lower is faster, and 1.00x is parity.
 
@@ -19,7 +19,9 @@ attaches them, never binaries:
 ## Running it
 
 You need `mach` and a C compiler on `PATH`. C++ (`c++`), Rust (`rustc`), Zig
-(`zig`) and Go (`go`) are measured when they are on `PATH` and skipped with a note when not.
+(`zig`), Go (`go`) and Hare (`hare`, with `harec` and `qbe`) are measured when
+they are on `PATH` and skipped with a note when not. Hare targets Linux only,
+so a run elsewhere records it absent.
 A release measures the newest mach and std releases, resolved when it runs, and
 pins the peer toolchains (see [doc/results.md](doc/results.md#releases) and
 [doc/languages.md](doc/languages.md#the-languages)).
@@ -70,6 +72,7 @@ lang/cpp/       the C++ peer: codegen kernels, workloads and harness
 lang/rust/      the Rust peer: a kernels crate and its harness
 lang/zig/       the Zig peer
 lang/go/        the Go peer: a module with codegen and work packages
+lang/hare/      the Hare peer: codegen, shared and work modules
 doc/            methodology, kernels, the language contract, the results format
 out/            build output and captured runs (not tracked)
 ```

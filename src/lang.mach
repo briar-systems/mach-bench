@@ -45,7 +45,8 @@ use t: driver.text;
 # version:    the compiler's first line of version output
 # toolchain:  the version as records carry it
 # components: versions of further measured parts
-# absent:     kernels the language declares it cannot express
+# absent:     kernels the language declares it cannot express, each with its reason
+# sits_out:   why the language has no build on this host or at this level, nil when it builds
 # options:    `--set <name>.<option>=<value>` given for it
 # variants:   the variants this run selected
 pub rec Lang {
@@ -62,7 +63,8 @@ pub rec Lang {
     version:    str;
     toolchain:  str;
     components: Vector[Var];
-    absent:     Vector[str];
+    absent:     Vector[Var];
+    sits_out:   str;
     options:    Vector[Var];
     variants:   Vector[*Variant];
 }
@@ -139,6 +141,24 @@ fun strings(l: *Lang, tbl: *value.Table, key: str) Vector[str] {
     ret out;
 }
 
+# the entries of a table of reasons, name to string, refusing anything else
+fun reasons(l: *Lang, key: str) Vector[Var] {
+    var out: Vector[Var]       = t.list[Var]();
+    val tbl: opt[*value.Table] = lookup.get_table(?l.doc, key);
+    if (sel tbl.none) { ret out; }
+    var i: usize = 0;
+    for (i < lookup.table_len(tbl.some)) {
+        val k: opt[str]          = lookup.table_key(tbl.some, i);
+        val v: opt[*value.Value] = lookup.table_value(tbl.some, i);
+        i = i + 1;
+        if (sel k.none)                      { cnt; }
+        if (sel v.none)                      { cnt; }
+        if (v.some.tag != value.TYPE_STRING) { t.die(t.f("{}: {}.{} is not a reason string", l.manifest, key, k.some)); }
+        t.push[Var](?out, Var{name: k.some, text: v.some.data.string});
+    }
+    ret out;
+}
+
 fun contains(list: *Vector[str], s: str) bool {
     var i: usize = 0;
     for (i < t.len[str](list)) {
@@ -168,7 +188,7 @@ fun load(root: str, name: str) *Lang {
 
     l.title  = str_or(?l.doc, "lang.title", name);
     l.role   = str_or(?l.doc, "lang.role", "peer");
-    l.absent = strings(l, ?l.doc, "lang.absent");
+    l.absent = reasons(l, "absent");
     if (!t.eq(l.role, "baseline") && !t.eq(l.role, "subject") && !t.eq(l.role, "peer")) {
         t.die(t.f("{}: role \"{}\" is none of baseline, subject and peer", l.manifest, l.role));
     }
@@ -407,6 +427,23 @@ pub fun reference(l: *Lang) *Variant {
         i = i + 1;
     }
     ret t.at[*Variant](?l.variants, 0)[0];
+}
+
+# why a language has no build for this run, or nil when it has one: a host
+# target its toolchain does not reach, under [target.<sys>-<arch>], or an
+# instruction-set level it cannot build at, under [level.<name>]
+pub fun absence(l: *Lang, c: *Choice) str {
+    val on: opt[*value.Table] = lookup.get_table(?l.doc, t.f("target.{}", host.name()));
+    if (sel on.some) {
+        val why: opt[str] = lookup.get_str(on.some, "absent");
+        if (sel why.some) { ret why.some; }
+    }
+    val at: opt[*value.Table] = lookup.get_table(?l.doc, t.f("level.{}", c.level));
+    if (sel at.some) {
+        val why: opt[str] = lookup.get_str(at.some, "absent");
+        if (sel why.some) { ret why.some; }
+    }
+    ret nil;
 }
 
 # whether a language declares a level

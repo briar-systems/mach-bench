@@ -48,8 +48,9 @@ pub rec Run {
 # label:      its column heading
 # note:       what the variant is, in a few words
 # reference:  the baseline variant every ratio is drawn against
-# toolchain:  the compiler's own version line
+# toolchain:  the compiler's own version line, nil when the language sat the run out
 # components: further versioned parts measured with it, as mach's std
+# sits_out:   why the language has no build on the run's host or level, nil when it built
 # codegen:    it serves codegen-tier kernels
 # workload:   it serves workload-tier kernels
 pub rec Column {
@@ -63,6 +64,7 @@ pub rec Column {
     reference:  bool;
     toolchain:  str;
     components: Vector[Var];
+    sits_out:   str;
     codegen:    bool;
     workload:   bool;
 }
@@ -73,7 +75,9 @@ pub rec Column {
 # kernel:   the kernel's name, shared by every language
 # group:    the table section the kernel is reported under
 # tier:     `workload` or `codegen`
-# absent:   the language declares it cannot express the kernel; nothing else is set
+# absent:   the language declares it cannot express the kernel, or has no build
+#           on the run's host or level; nothing is measured
+# reason:   why it is absent, nil when it is not
 # iters:    kernel invocations per timed repetition
 # ns:       the fastest per-invocation time across rounds, in nanoseconds
 # spread:   slowest over fastest across rounds; above 1.25 the machine was busy
@@ -85,6 +89,7 @@ pub rec Record {
     group:    str;
     tier:     str;
     absent:   bool;
+    reason:   str;
     iters:    i64;
     ns:       f64;
     spread:   f64;

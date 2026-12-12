@@ -13,6 +13,7 @@
 
 use std.collections.vector.Vector;
 use std.text.parse;
+use std.types.bool.bool;
 use std.types.bool.false;
 use std.types.bool.true;
 use std.types.result.res;
@@ -118,7 +119,8 @@ fun line(v: *Variant, l: str, seen: *Vector[Seen]) {
 
 # run every variant round-robin and add the run's records to `into`
 # ---
-# langs: the languages taking part, baseline first, each with its variants built
+# langs: the languages taking part, baseline first, each with its variants
+#        built, or sitting the run out with a reason
 # run:   the run's description, filled in by the caller
 # out:   the directory the round outputs are written to
 # into:  the results the run's columns and records are added to
@@ -128,12 +130,13 @@ pub fun measure(langs: *Vector[*Lang], run: *Run, out: str, into: *Results) {
     var i:   usize            = 0;
     for (i < t.len[*Lang](langs)) {
         val l: *Lang = t.at[*Lang](langs, i)[0];
+        i = i + 1;
+        if (l.sits_out != nil) { cnt; }
         var j: usize = 0;
         for (j < t.len[*Variant](?l.variants)) {
             t.push[*Variant](?all, t.at[*Variant](?l.variants, j)[0]);
             j = j + 1;
         }
-        i = i + 1;
     }
     var seen: Vector[Vector[Seen]] = t.list[Vector[Seen]]();
     var n:    usize                = 0;
@@ -160,55 +163,98 @@ pub fun measure(langs: *Vector[*Lang], run: *Run, out: str, into: *Results) {
     }
 
     t.push[*Run](?into.runs, run);
-    var m: usize = 0;
-    for (m < t.len[*Variant](?all)) {
-        val v:   *Variant = t.at[*Variant](?all, m)[0];
-        val l:   *Lang    = v.lang;
-        val col: *Column  = t.new[Column]();
-        col.run        = run;
-        col.lang       = l.name;
-        col.title      = l.title;
-        col.role       = l.role;
-        col.variant    = v.id;
-        col.label      = v.label;
-        col.note       = v.note;
-        col.reference  = t.eq(l.role, "baseline") && lang.reference(l) == v;
-        col.toolchain  = l.toolchain;
-        col.components = l.components;
-        col.codegen    = v.codegen;
-        col.workload   = v.workload;
-        t.push[*Column](?into.cols, col);
-        val got: *Vector[Seen] = t.at[Vector[Seen]](?seen, m);
-        var q:   usize         = 0;
+    # every kernel the run measured, which a language sitting out lacks
+    var names: Vector[str] = t.list[str]();
+    var n2:    usize       = 0;
+    for (n2 < t.len[Vector[Seen]](?seen)) {
+        val got: *Vector[Seen] = t.at[Vector[Seen]](?seen, n2);
+        n2 = n2 + 1;
+        var q: usize = 0;
         for (q < t.len[Seen](got)) {
-            val e: *Seen = t.at[Seen](got, q);
+            val name: str = t.at[Seen](got, q).kernel;
             q = q + 1;
-            # a variant that does not serve a tier leaves its kernels to one that does
-            if (t.eq(e.tier, "codegen") && !v.codegen)   { cnt; }
-            if (t.eq(e.tier, "workload") && !v.workload) { cnt; }
-            t.push[Record](?into.records, Record{
-                col:      col,
-                kernel:   e.kernel,
-                group:    e.group,
-                tier:     e.tier,
-                absent:   false,
-                iters:    e.iters,
-                ns:       e.best,
-                spread:   e.worst / e.best,
-                checksum: e.checksum,
-                tol:      e.tol,
-            });
+            if (!listed(?names, name)) { t.push[str](?names, name); }
         }
-        # a declared absence is a result too: the language cannot express the kernel
-        var z: usize = 0;
-        for (z < t.len[str](?l.absent)) {
-            val name: str = t.at[str](?l.absent, z)[0];
-            z = z + 1;
-            t.push[Record](?into.records, Record{col: col, kernel: name, absent: true});
+    }
+    var at: usize = 0;
+    var li: usize = 0;
+    for (li < t.len[*Lang](langs)) {
+        val l: *Lang = t.at[*Lang](langs, li)[0];
+        li = li + 1;
+        var m: usize = 0;
+        for (m < t.len[*Variant](?l.variants)) {
+            val v:   *Variant = t.at[*Variant](?l.variants, m)[0];
+            val col: *Column  = column(l, v, run);
+            m = m + 1;
+            t.push[*Column](?into.cols, col);
+            if (l.sits_out != nil) {
+                var z: usize = 0;
+                for (z < t.len[str](?names)) {
+                    t.push[Record](?into.records, Record{col: col, kernel: t.at[str](?names, z)[0], absent: true, reason: l.sits_out});
+                    z = z + 1;
+                }
+                cnt;
+            }
+            val got: *Vector[Seen] = t.at[Vector[Seen]](?seen, at);
+            at = at + 1;
+            var q: usize = 0;
+            for (q < t.len[Seen](got)) {
+                val e: *Seen = t.at[Seen](got, q);
+                q = q + 1;
+                # a variant that does not serve a tier leaves its kernels to one that does
+                if (t.eq(e.tier, "codegen") && !v.codegen)   { cnt; }
+                if (t.eq(e.tier, "workload") && !v.workload) { cnt; }
+                t.push[Record](?into.records, Record{
+                    col:      col,
+                    kernel:   e.kernel,
+                    group:    e.group,
+                    tier:     e.tier,
+                    absent:   false,
+                    iters:    e.iters,
+                    ns:       e.best,
+                    spread:   e.worst / e.best,
+                    checksum: e.checksum,
+                    tol:      e.tol,
+                });
+            }
+            # a declared absence is a result too: the language cannot express the kernel
+            var z: usize = 0;
+            for (z < t.len[Var](?l.absent)) {
+                val a: *Var = t.at[Var](?l.absent, z);
+                z = z + 1;
+                t.push[Record](?into.records, Record{col: col, kernel: a.name, absent: true, reason: a.text});
+            }
         }
-        m = m + 1;
     }
     describe_absences(into, run);
+}
+
+fun listed(list: *Vector[str], name: str) bool {
+    var i: usize = 0;
+    for (i < t.len[str](list)) {
+        if (t.eq(t.at[str](list, i)[0], name)) { ret true; }
+        i = i + 1;
+    }
+    ret false;
+}
+
+# one variant's column in a run
+fun column(l: *Lang, v: *Variant, run: *Run) *Column {
+    val col: *Column = t.new[Column]();
+    col.run        = run;
+    col.lang       = l.name;
+    col.title      = l.title;
+    col.role       = l.role;
+    col.variant    = v.id;
+    col.label      = v.label;
+    col.note       = v.note;
+    col.reference  = t.eq(l.role, "baseline") && lang.reference(l) == v;
+    col.toolchain  = l.toolchain;
+    col.components = l.components;
+    col.sits_out   = l.sits_out;
+    col.codegen    = v.codegen;
+    col.workload   = v.workload;
+    ret col;
 }
 
 # give an absent record the group and tier the kernel has where it was measured
