@@ -126,10 +126,14 @@ jobs:
               rc=0
               CC=$cc mach run . -p release -- --check --reps 7 --rounds 3 $isa --host "$RUNNER_LABEL" --cpu "$cpu" --report json > "bench-out/$name.json" || rc=$?
               [ "$rc" -eq 0 ] || failed="$failed $name"
+              # a run that could not be made prints nothing; a checksum failure still prints its records
+              [ -s "bench-out/$name.json" ] || rm -f "bench-out/$name.json"
             done
           done
 
-          mach run . -p release -- render bench-out/*.json --out bench-out/rendered
+          if compgen -G "bench-out/*.json" > /dev/null; then
+            mach run . -p release -- render bench-out/*.json --out bench-out/rendered
+          fi
           [ -z "$failed" ] || { echo "::error::bench failed for$failed"; exit 1; }
       - if: always()
         run: '[ ! -f bench-out/rendered/summary.md ] || cat bench-out/rendered/summary.md >> "$GITHUB_STEP_SUMMARY"'

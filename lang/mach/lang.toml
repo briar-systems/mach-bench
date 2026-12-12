@@ -64,3 +64,10 @@ label = "mach"
 profile = "reassoc"
 note = "profile reassoc (simd=scalarize, relax=float-reassoc)"
 when = "fast-math"
+
+# an unoptimized build, only when named: `--variant mach.debug`
+[variant.debug]
+label = "mach debug"
+profile = "debug"
+note = "profile debug (unoptimized)"
+when = "explicit"
