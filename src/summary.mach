@@ -64,6 +64,9 @@ fun tier_table(b: *t.Buf, r: *Results, views: *Vector[*View], tier: str) {
         }
         i = i + 1;
     }
+    # a tier of one group has no separate total, as in the charts
+    var extra: usize = 1;
+    if (t.len[str](?groups) == 1) { extra = 0; }
     t.put(b, "| run |");
     var li: usize = 0;
     for (li < t.len[*Column](?langs)) {
@@ -73,12 +76,12 @@ fun tier_table(b: *t.Buf, r: *Results, views: *Vector[*View], tier: str) {
             t.putf(b, " {} {} |", cell(title), cell(t.at[str](?groups, gi)[0]));
             gi = gi + 1;
         }
-        t.putf(b, " {} {} |", cell(title), tier);
+        if (extra == 1) { t.putf(b, " {} {} |", cell(title), tier); }
         li = li + 1;
     }
     t.put(b, "\n| --- |");
     var n: usize = 0;
-    for (n < t.len[*Column](?langs) * (t.len[str](?groups) + 1)) {
+    for (n < t.len[*Column](?langs) * (t.len[str](?groups) + extra)) {
         t.put(b, " --- |");
         n = n + 1;
     }
@@ -95,7 +98,7 @@ fun tier_table(b: *t.Buf, r: *Results, views: *Vector[*View], tier: str) {
             var ci: usize = 0;
             for (ci < t.len[*Column](?v.cols) && !t.eq(t.at[*Column](?v.cols, ci)[0].lang, lang)) { ci = ci + 1; }
             var gi: usize = 0;
-            for (gi <= t.len[str](?groups)) {
+            for (gi < t.len[str](?groups) + extra) {
                 if (ci == t.len[*Column](?v.cols)) { t.put(b, " - |"); }
                 or {
                     var f: an.Filter = an.Filter{tier: tier};
