@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-12
+
+### Changed
+- mach's kernels and the driver build against std 10.10.0, which gives each
+  thread heap spans of its own, formats integers by a constant radix with
+  staged output, and compares strings a word at a time with str keys that keep
+  their hashes (mach-std#1233, mach-std#1234, mach-std#1235). Results move with
+  it, most of all `binary_trees`, `text_format` and `word_freq`.
+
 ## [0.8.1] - 2026-12-12
 
 ### Fixed
