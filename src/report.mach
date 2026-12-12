@@ -108,7 +108,7 @@ pub fun write(r: *Results) str {
 }
 
 fun member(o: *value.Value, key: str) *value.Value {
-    val got: opt[*value.Value] = value.value_find(o, key);
+    val got: opt[*value.Value] = value.value_find(o, key, str_len(key));
     if (sel got.none) { ret nil; }
     ret got.some;
 }
