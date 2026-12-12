@@ -1,0 +1,51 @@
+# Rust, a peer. see doc/languages.md for the contract this file fills in.
+
+# stable Rust has no portable vector type: std::simd is unstable in 1.96, and
+# the explicit-vector spelling it does have is per-architecture intrinsics,
+# which are not the same statements on every host
+[lang]
+title = "Rust"
+role = "peer"
+absent = ["vec_saxpy"]
+
+[compiler]
+env = "RUSTC"
+probe = ["rustc"]
+version = ["{compiler}", "--version"]
+
+# rustc directly, with cargo's release profile written out: opt-level 3,
+# sixteen codegen units, no debug info, no LTO. the kernels are a crate of
+# their own, so the timing loop in main.rs cannot inline through one.
+# the workloads are safe, idiomatic Rust over std with bounds checks on. the
+# codegen kernels mirror the C statements through raw pointers, so they make no
+# bounds checks, which is the closest Rust comes to the same statements with
+# checks off. stable Rust has no function alignment attribute, so the codegen
+# kernels are not placed on 64-byte boundaries as C's and mach's are
+[build]
+run = [
+    ["{compiler}", "--edition", "2024", "--crate-type", "rlib", "--crate-name", "kernels",
+        "-C", "opt-level=3", "-C", "codegen-units=16", "-C", "debuginfo=0", "{level.args}",
+        "{src}/src/lib.rs", "-o", "{work}/libkernels.rlib"],
+    ["{compiler}", "--edition", "2024", "--crate-type", "bin", "--crate-name", "bench",
+        "-C", "opt-level=3", "-C", "codegen-units=16", "-C", "debuginfo=0", "{level.args}",
+        "--extern", "kernels={work}/libkernels.rlib", "{src}/src/main.rs", "-o", "{work}/bench{exe}"],
+]
+exe = "{work}/bench{exe}"
+
+# the baseline level names no target-cpu, which is the target's own baseline
+# (SSE2 on x86-64), matching C with no -march
+[level.baseline]
+args = []
+
+[level.x86-64-v2]
+args = ["-C", "target-cpu=x86-64-v2"]
+
+[level.x86-64-v3]
+args = ["-C", "target-cpu=x86-64-v3"]
+
+[level.x86-64-v4]
+args = ["-C", "target-cpu=x86-64-v4"]
+
+[variant.release]
+label = "rust"
+note = "rustc -C opt-level=3, cargo's release profile"
