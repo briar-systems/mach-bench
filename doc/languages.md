@@ -37,6 +37,34 @@ Every kernel belongs to one tier.
 A language that cannot express a codegen kernel as the same statements
 declares it absent. That is a valid result, not a failure.
 
+## The languages
+
+C is the baseline and mach the subject. Rust, Zig and Go are peers. Each
+peer's `lang.toml` states its flags and the reason for each choice below. CI
+installs the same pinned toolchains on every runner (`RUST_VERSION`,
+`GO_VERSION` and `ZIG_VERSION` in `.github/workflows/ci.yml`).
+
+| language | build | workload tier | codegen tier | absent |
+| --- | --- | --- | --- | --- |
+| C | `cc -O3`, no LTO | libc, checks are not a C notion | the same build | none |
+| mach | profile `release` | std, run-time index checks off, mach's default | the same build | none |
+| Rust | `rustc -C opt-level=3 -C codegen-units=16`, cargo's release profile written out, kernels in a crate of their own | std (`Vec`, `HashMap` with its default SipHash, `sort_by`, `write!`), bounds checks on | reads and writes through raw pointers, which is Rust's unchecked spelling | `vec_saxpy`: `std::simd` is unstable, and stable Rust has only per-architecture intrinsics |
+| Zig | `zig build-exe -O ReleaseSafe`, with `-mcpu` always named since Zig otherwise builds for the host | std, safety checks on | `@setRuntimeSafety(false)` in each kernel | none |
+| Go | `go build`, with `-gcflags=<codegen package>=-B` | std (`map`, `slices`, `fmt`), bounds checks on, `runtime.GC()` settles the collector before each timed repetition | the codegen package alone is built with `-B`, which turns its bounds checks off | `vec_saxpy`: Go has no vector type. `cb_crossed`, `cb_platform`: Go has no platform calling convention outside cgo |
+
+**Why Zig runs ReleaseSafe.** Zig has no single release mode. It offers
+ReleaseFast, ReleaseSafe and ReleaseSmall, and a project chooses one. The
+workload tier measures each language with its safety defaults on, so Zig runs
+ReleaseSafe, its release mode that keeps the checks. A Zig program built
+ReleaseFast would run faster than these rows show. The codegen kernels turn
+safety off with `@setRuntimeSafety(false)`, so the codegen tier compares like
+with like.
+
+**Placement.** C and mach start every codegen function on a 64-byte boundary,
+and Zig does the same with `align(64)`. Stable Rust and Go have no way to align
+a function, so their codegen rows carry whatever placement the toolchain gives
+them. See [methodology.md](methodology.md).
+
 ## The result protocol
 
 The harness takes one argument, the number of timed repetitions, and writes one
