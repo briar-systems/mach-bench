@@ -7,6 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-12
+
+### Added
+- A mach driver at the repository root replaces `bench.sh`
+  (`mach run . -- ...`). It keeps `--reps`, `--rounds`, `--filter`, `--isa`,
+  `--native`, `--fast-math`, `--asm`, `--check` and the human table (#65).
+- A language contract: `lang/<name>/` holds a language's kernels, a
+  `lang.toml` build recipe with its compiler variants, and the shared result
+  protocol. C and mach are the first members, documented in
+  `doc/languages.md` (#65).
+- Kernel tiers: `workload` kernels are each language's own way of doing the
+  job, and `codegen` kernels are the same statements in every language. Every
+  current kernel is `codegen` except the `idioms` group. A language may
+  declare a kernel absent (#65).
+- `--report json` writes flat records that name each compiler and the std
+  version, and `render` turns merged records into `results.json`,
+  `summary.svg`, `codegen.svg`, per-group charts and `summary.md` (#65).
+- `--set mach.std=<version>` builds the mach side against a chosen std (#65).
+- Each release runs the bench on every primary hosted runner and attaches
+  the rendered results as release assets (#65).
+
+### Changed
+- `--profile` is now `--variant mach.<id>`, with `release`, `reassoc` and
+  `debug` declared (#65).
+- The README leads with the latest release's summary chart, and the
+  methodology and kernel tables move to `doc/` (#65).
+
+### Removed
+- `bench.sh`, and the release's packaged binaries (#65).
+
 ## [0.5.2] - 2026-12-11
 
 ### Added
@@ -162,7 +192,8 @@ First release.
   binary it found first, so a tree holding an `--all-targets` build no longer
   runs a darwin binary on linux (#3).
 
-[Unreleased]: https://github.com/briar-systems/mach-bench/compare/v0.5.2...HEAD
+[Unreleased]: https://github.com/briar-systems/mach-bench/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/briar-systems/mach-bench/compare/v0.5.2...v0.6.0
 [0.5.2]: https://github.com/briar-systems/mach-bench/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/briar-systems/mach-bench/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/briar-systems/mach-bench/compare/v0.4.1...v0.5.0

@@ -1,6 +1,6 @@
 [project]
 id = "driver"
-version = "0.5.2"
+version = "0.6.0"
 mach = "^8"
 src = "src"
 work = "out/{target.name}/{profile.name}"
