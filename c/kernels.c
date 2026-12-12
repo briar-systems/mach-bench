@@ -515,6 +515,9 @@ static int cmp_i32(const void *a, const void *b) {
     int32_t x = *(const int32_t *)a, y = *(const int32_t *)b;
     return (x > y) - (x < y);
 }
+// read through a volatile so the compiler cannot clone consume for a known comparator and inline it, as gcc's
+// ipa-cp does at -O2, which would leave no call to measure
+static compare_fn volatile cmp_ref = cmp_i32;
 __attribute__((noinline)) static int64_t consume(compare_fn cmp, const int32_t *a, int64_t n) {
     int64_t acc = 0;
     for (int64_t i = 0; i + 1 < n; i++) {
@@ -522,8 +525,8 @@ __attribute__((noinline)) static int64_t consume(compare_fn cmp, const int32_t *
     }
     return acc;
 }
-static double k_cb_crossed(void) { return (double)consume(cmp_i32, i32_a, N_SMALL); }
-static double k_cb_platform(void) { return (double)consume(cmp_i32, i32_a, N_SMALL); }
+static double k_cb_crossed(void) { return (double)consume(cmp_ref, i32_a, N_SMALL); }
+static double k_cb_platform(void) { return (double)consume(cmp_ref, i32_a, N_SMALL); }
 
 typedef struct {
     int64_t a, b, c, d, e;
