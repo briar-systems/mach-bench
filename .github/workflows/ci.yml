@@ -118,8 +118,11 @@ jobs:
       - if: strategy.job-index == 0
         run: mach fmt --check . && mach fmt --check lang/mach
       - run: mach test . --all -p "$PROFILE" && mach test lang/mach --all -p "$PROFILE"
-      # the suite's own gate: every language builds, and every checksum agrees
+      # the suite's own gate: every language builds, and every checksum agrees.
+      # C++ pairs with C's compiler. C finds clang on windows, so C++ is named
+      # clang++ there rather than probed
       - run: |
+          [ "$RUNNER_OS" = Windows ] && export CC=clang CXX=clang++
           langs=()
           for d in lang/*/; do langs+=(--lang "$(basename "$d")"); done
           mach build . -p "$PROFILE" && mach run . -p "$PROFILE" -- --check "${langs[@]}"
@@ -208,7 +211,8 @@ jobs:
           RUNNER_LABEL: ${{ matrix.runner }}
         run: |
           # clang everywhere, and gcc where it is the platform compiler. named
-          # rather than probed, since macOS's gcc is apple clang
+          # rather than probed, since macOS's gcc is apple clang. C++ is the
+          # same family's compiler, g++ beside gcc and clang++ beside clang
           compilers=clang
           [ "$RUNNER_OS" = Linux ] && compilers="gcc clang"
           levels=baseline
@@ -227,13 +231,15 @@ jobs:
           mkdir -p bench-out
           failed=
           for cc in $compilers; do
+            cxx=clang++
+            [ "$cc" = gcc ] && cxx=g++
             for level in $levels; do
               name="$RUNNER_LABEL-$cc-$level"
               isa=
               [ "$level" = baseline ] || isa="--isa $level"
               # --check with the full schedule: a real timing run that fails on a checksum disagreement
               rc=0
-              CC=$cc mach run . -p release -- --check "${langs[@]}" --reps 7 --rounds 3 $isa --host "$RUNNER_LABEL" --cpu "$cpu" --report json > "bench-out/$name.json" || rc=$?
+              CC=$cc CXX=$cxx mach run . -p release -- --check "${langs[@]}" --reps 7 --rounds 3 $isa --host "$RUNNER_LABEL" --cpu "$cpu" --report json > "bench-out/$name.json" || rc=$?
               [ "$rc" -eq 0 ] || failed="$failed $name"
               # a run that could not be made prints nothing; a checksum failure still prints its records
               [ -s "bench-out/$name.json" ] || rm -f "bench-out/$name.json"

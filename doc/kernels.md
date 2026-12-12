@@ -52,9 +52,11 @@ ratio was read. No workload is tuned or dropped for its number.
 | `matrix_lu` | a 96x96 product made symmetric, LU with partial pivoting, a solve. Every matrix allocated per call | `calloc`, `fabs` | `A.zallocate`, `float.abs_f64` |
 
 Each workload is one file per language: `lang/c/work/<name>.c`,
-`lang/mach/src/work/<name>.mach`, `lang/rust/src/work/<name>.rs`,
+`lang/mach/src/work/<name>.mach`, `lang/cpp/work/<name>.cpp`,
+`lang/rust/src/work/<name>.rs`,
 `lang/zig/src/work/<name>.zig` and `lang/go/work/<name>.go`. The peers use
-their own std the same way: Rust `Vec`, `HashMap` and `sort_by`, Zig
+their own std the same way: C++ `std::vector`, `std::unordered_map`,
+`std::sort` and `std::format_to`, Rust `Vec`, `HashMap` and `sort_by`, Zig
 `ArrayList`, its hash maps and `std.sort`, Go slices, `map` and
 `slices.SortFunc`. A file holds an `init`, which builds the
 input from the workload's own seed before anything is timed, and the run,
@@ -210,8 +212,8 @@ one repetition lands in the low milliseconds.
 4. Keep the checksum exact: fold integers and hashes, and keep floating point
    to `+ - * /` and `sqrt`, with a `tol` of `1e-9` for contraction.
 
-A kernel of either tier is then ported to every peer under `lang/rust/`,
-`lang/zig/` and `lang/go/`, under the same name with the same `iters`, `tol`,
+A kernel of either tier is then ported to every peer under `lang/cpp/`,
+`lang/rust/`, `lang/zig/` and `lang/go/`, under the same name with the same `iters`, `tol`,
 `group` and `tier`. A codegen kernel a peer cannot write as the same
 statements goes in its `absent` list instead
 ([languages.md](languages.md#the-languages)).
