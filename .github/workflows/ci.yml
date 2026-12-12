@@ -79,6 +79,17 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: false
+      # the runner's standalone llvm can trail its msvc standard library, which
+      # refuses an older clang. visual studio's own clang is the one that
+      # library is built for, so C and C++ both build with it on windows
+      - if: runner.os == 'Windows'
+        name: use visual studio's clang
+        run: |
+          arch=x64
+          [ "$RUNNER_ARCH" = ARM64 ] && arch=ARM64
+          dir=$("C:/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe" -latest -products '*' -find "VC/Tools/Llvm/$arch/bin" | head -n 1 | tr -d '\r')
+          [ -n "$dir" ] || { echo "::error::visual studio has no clang for $arch"; exit 1; }
+          echo "$dir" >> "$GITHUB_PATH"
       - name: install rust and zig
         run: |
           if ! command -v rustup > /dev/null; then
@@ -163,6 +174,17 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: false
+      # the runner's standalone llvm can trail its msvc standard library, which
+      # refuses an older clang. visual studio's own clang is the one that
+      # library is built for, so C and C++ both build with it on windows
+      - if: runner.os == 'Windows'
+        name: use visual studio's clang
+        run: |
+          arch=x64
+          [ "$RUNNER_ARCH" = ARM64 ] && arch=ARM64
+          dir=$("C:/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe" -latest -products '*' -find "VC/Tools/Llvm/$arch/bin" | head -n 1 | tr -d '\r')
+          [ -n "$dir" ] || { echo "::error::visual studio has no clang for $arch"; exit 1; }
+          echo "$dir" >> "$GITHUB_PATH"
       - name: install rust and zig
         run: |
           if ! command -v rustup > /dev/null; then
