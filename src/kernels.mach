@@ -734,7 +734,7 @@ def Compare: fun(*i32, *i32) i32;
 # platform's convention, `cmp_mach$platform`, where the target places the signature differently under the two
 fun cmp_mach(a: *i32, b: *i32) i32 {
     if (@a < @b) { ret -1; }
-    if (@a > @b) { ret 1; }
+    or (@a > @b) { ret 1; }
     ret 0;
 }
 
@@ -742,7 +742,7 @@ fun cmp_mach(a: *i32, b: *i32) i32 {
 #[convention("platform")]
 fun cmp_platform(a: *i32, b: *i32) i32 {
     if (@a < @b) { ret -1; }
-    if (@a > @b) { ret 1; }
+    or (@a > @b) { ret 1; }
     ret 0;
 }
 
