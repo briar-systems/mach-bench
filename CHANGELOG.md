@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-12
+
+### Added
+- The workload tier, the headline, is twelve real programs written the way
+  each language means them to be written, over its standard library:
+  `json_parse`, `regex_match`, `word_freq`, `text_format` and `lz_compress`
+  (text), `hash_map`, `sort_records`, `binary_trees` and `bytecode_vm`
+  (systems), and `nbody`, `ray_trace` and `matrix_lu` (numeric). Each seeds its
+  own input, so none moves when another changes. doc/kernels.md gives the
+  reason for each (#67).
+
+### Changed
+- `vec_saxpy` moves to the codegen tier's array loops, since both sides write
+  the same explicit vector statements (#67).
+- The C workloads build with `-fno-math-errno`, so `sqrt` needs no libm (#67).
+- The mach kernels build against std 10.9.1 (#67).
+
+### Removed
+- The idiom rows `result_chain`, `result_wide` and `tag_dispatch`, which were
+  not programs. The workloads now measure `res` and `tag` (#67).
+- The codegen near-duplicates `f32_norm`, `bulk_fill`, `branch_dispatch`,
+  `rec_particle` and `recurse_fib`, and `stream_triad` and `list_walk`, which
+  are bound by memory rather than the compiler (#67).
+
 ## [0.6.1] - 2026-12-12
 
 ### Changed
@@ -206,7 +230,8 @@ First release.
   binary it found first, so a tree holding an `--all-targets` build no longer
   runs a darwin binary on linux (#3).
 
-[Unreleased]: https://github.com/briar-systems/mach-bench/compare/v0.6.1...HEAD
+[Unreleased]: https://github.com/briar-systems/mach-bench/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/briar-systems/mach-bench/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/briar-systems/mach-bench/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/briar-systems/mach-bench/compare/v0.5.2...v0.6.0
 [0.5.2]: https://github.com/briar-systems/mach-bench/compare/v0.5.1...v0.5.2
