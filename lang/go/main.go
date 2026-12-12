@@ -7,7 +7,6 @@ import (
 	"os"
 	"runtime"
 	"strconv"
-	"time"
 
 	"bench/codegen"
 	"bench/work"
@@ -72,12 +71,12 @@ var kernels = []kernel{
 func timeKernel(fn func() float64, iters int) (int64, float64) {
 	acc := 0.0
 	last := 0.0
-	t0 := time.Now()
+	t0 := nowNS()
 	for i := 0; i < iters; i++ {
 		last = fn()
 		acc += last
 	}
-	elapsed := time.Since(t0).Nanoseconds()
+	elapsed := nowNS() - t0
 	sink = acc
 	return elapsed, last
 }
