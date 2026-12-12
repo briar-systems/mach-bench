@@ -99,7 +99,7 @@ jobs:
           url="https://ziglang.org/download/$ZIG_VERSION/$name"
           if [ "$RUNNER_OS" = Windows ]; then
             curl -fsSLo "$RUNNER_TEMP/$name.zip" "$url.zip"
-            unzip -q "$RUNNER_TEMP/$name.zip" -d "$RUNNER_TEMP"
+            pwsh -NoProfile -Command "Expand-Archive -Path '$RUNNER_TEMP/$name.zip' -DestinationPath '$RUNNER_TEMP'"
           else
             curl -fsSL "$url.tar.xz" | tar -xJ -C "$RUNNER_TEMP"
           fi
@@ -178,7 +178,7 @@ jobs:
           url="https://ziglang.org/download/$ZIG_VERSION/$name"
           if [ "$RUNNER_OS" = Windows ]; then
             curl -fsSLo "$RUNNER_TEMP/$name.zip" "$url.zip"
-            unzip -q "$RUNNER_TEMP/$name.zip" -d "$RUNNER_TEMP"
+            pwsh -NoProfile -Command "Expand-Archive -Path '$RUNNER_TEMP/$name.zip' -DestinationPath '$RUNNER_TEMP'"
           else
             curl -fsSL "$url.tar.xz" | tar -xJ -C "$RUNNER_TEMP"
           fi
