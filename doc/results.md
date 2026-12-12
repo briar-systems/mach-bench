@@ -31,6 +31,23 @@ between records with the same `run`.
 | `checksum` | the kernel's result |
 | `tol` | the relative checksum difference the kernel permits |
 
+## Releases
+
+A release measures the newest mach release in `mach.toml`'s `mach` range and
+the newest std release in `lang/mach`'s `dep.std` range. Both are resolved when
+the run starts, by the installer and `mach dep update`, and are never
+committed: the pin in `lang/mach/mach.toml` is what a local run and CI build
+against, not what a release measures. Every host of one run measures the same
+two versions, and each mach record names them in `toolchain` and `components`.
+
+A code release, a `v*` tag such as `v0.8.1` pushed for new kernels or
+languages, publishes its results on its own tag. A run that measures a newer
+mach or std with the same code publishes on main's head under semver build
+metadata naming both, as `v0.8.1+mach.8.2.0.std.10.10.0`, titled with the
+versions measured. Either kind attaches `results.json` and `summary.md`, and
+the newest is the latest release, which is what
+[machlang.org/performance](https://machlang.org/performance) draws.
+
 ## Rendering
 
 `mach run . -- render <results.json>... --out <dir>` writes:

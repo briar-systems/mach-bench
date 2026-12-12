@@ -19,7 +19,8 @@ attaches them, never binaries:
 
 You need `mach` and a C compiler on `PATH`. Rust (`rustc`), Zig (`zig`) and Go
 (`go`) are measured when they are on `PATH` and skipped with a note when not.
-CI pins the versions a release measures (see
+A release measures the newest mach and std releases, resolved when it runs, and
+pins the peer toolchains (see [doc/results.md](doc/results.md#releases) and
 [doc/languages.md](doc/languages.md#the-languages)).
 
 ```sh

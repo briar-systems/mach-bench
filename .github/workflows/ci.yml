@@ -10,6 +10,12 @@ on:
       bench:
         description: runners to benchmark on, as a JSON array, or "primary" for every primary target; empty runs no benchmark
         type: string
+      mach:
+        description: the mach release a benchmark measures, as 8.2.0; empty takes the newest in mach.toml's range
+        type: string
+      std:
+        description: the std release a benchmark measures, as 10.10.0; empty takes lang/mach's pin
+        type: string
   workflow_call:
     inputs:
       runners:
@@ -18,6 +24,10 @@ on:
         type: string
         default: debug
       bench:
+        type: string
+      mach:
+        type: string
+      std:
         type: string
 
 permissions:
@@ -133,8 +143,10 @@ jobs:
       - name: install mach
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          MACH: ${{ inputs.mach }}
         run: |
-          export MACH_VERSION="$(awk -F'"' '/^\[/{p=($0=="[project]")} p&&/^mach[ \t]*=/{print $2; exit}' mach.toml)"
+          # the release a benchmark measures when one is named, else the newest in range
+          export MACH_VERSION="${MACH:-$(awk -F'"' '/^\[/{p=($0=="[project]")} p&&/^mach[ \t]*=/{print $2; exit}' mach.toml)}"
           [ -n "$MACH_VERSION" ] || { echo "::error::mach.toml has no [project].mach range"; exit 1; }
           export MACH_INSTALL_DIR="$RUNNER_TEMP/mach"
           url="https://raw.githubusercontent.com/briar-systems/mach/main/dist"
@@ -184,6 +196,13 @@ jobs:
           fi
           echo "$RUNNER_TEMP/$name" >> "$GITHUB_PATH"
       - run: mach dep pull . && mach dep pull lang/mach && mach build . -p release
+      # the std release a benchmark measures, in place of lang/mach's pin
+      - if: inputs.std != ''
+        env:
+          STD: ${{ inputs.std }}
+        run: |
+          mach project set lang/mach "dep.std.version==$STD"
+          mach dep update lang/mach std
       - name: bench
         env:
           RUNNER_LABEL: ${{ matrix.runner }}
@@ -245,8 +264,10 @@ jobs:
       - name: install mach
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          MACH: ${{ inputs.mach }}
         run: |
-          export MACH_VERSION="$(awk -F'"' '/^\[/{p=($0=="[project]")} p&&/^mach[ \t]*=/{print $2; exit}' mach.toml)"
+          # the release a benchmark measures when one is named, else the newest in range
+          export MACH_VERSION="${MACH:-$(awk -F'"' '/^\[/{p=($0=="[project]")} p&&/^mach[ \t]*=/{print $2; exit}' mach.toml)}"
           [ -n "$MACH_VERSION" ] || { echo "::error::mach.toml has no [project].mach range"; exit 1; }
           export MACH_INSTALL_DIR="$RUNNER_TEMP/mach"
           curl -fsSL "https://raw.githubusercontent.com/briar-systems/mach/main/dist/install.sh" | sh
