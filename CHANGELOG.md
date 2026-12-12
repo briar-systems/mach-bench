@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-12
+
+### Added
+- C++ ports of every kernel, built with `g++` or `clang++` at `-std=c++20 -O3`
+  beside the matching C compiler (#80).
+- Hare ports of 39 kernels, built with `hare build -R` (`vec_saxpy` is absent,
+  as Hare has no vector type). Hare targets only Linux and the BSDs at the
+  architecture baseline, so it sits out macOS, Windows and higher levels (#81).
+- A language may sit out a host or a level with a reason, under
+  `[target.<sys>-<arch>]` or `[level.<name>]`, and every kernel absence carries
+  a reason. Records gain `reason`, and `toolchain` is null for a language that
+  sat a run out (#81).
+- Labels expand `{word}`, the compiler's bare name, so a C or C++ column reads
+  `gcc -O3` or `clang -O3` by the compiler the run used.
+
+### Changed
+- Every variant's label names its compiler and optimisation setting as the
+  build invokes them: `mach -p release`, `rustc opt-level=3`,
+  `zig ReleaseSafe`, `go build`, `hare build -R`. Labels are unique within a
+  language, and the text table sizes each column from its heading.
+- C and C++ build with Visual Studio's own clang on Windows, since the runner's
+  standalone clang is too old for its C++ standard library (#80).
+- The driver and mach kernels take mach-json 0.2.0.
+
 ## [0.8.2] - 2026-12-12
 
 ### Changed
