@@ -54,20 +54,20 @@ target = "{sys}-{arch}-v3"
 target = "{sys}-{arch}-v4"
 
 [variant.release]
-label = "mach"
+label = "mach -p release"
 profile = "release"
 note = "profile release (simd=scalarize, relax=none)"
 
 # release plus float reassociation, the mach side of `cc -ffast-math`
 [variant.reassoc]
-label = "mach"
+label = "mach -p reassoc"
 profile = "reassoc"
 note = "profile reassoc (simd=scalarize, relax=float-reassoc)"
 when = "fast-math"
 
 # an unoptimized build, only when named: `--variant mach.debug`
 [variant.debug]
-label = "mach debug"
+label = "mach -p debug"
 profile = "debug"
 note = "profile debug (unoptimized)"
 when = "explicit"

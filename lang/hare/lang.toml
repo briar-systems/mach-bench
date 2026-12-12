@@ -58,6 +58,6 @@ absent = "hare does not target windows"
 # no fast-math or native variant: hare has neither switch, so those runs leave
 # hare out
 [variant.release]
-label = "hare"
+label = "hare build -R"
 note = "hare build -R"
 env = { HARECACHE = "{work}/cache" }

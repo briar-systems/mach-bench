@@ -144,6 +144,7 @@ fun take_part(root: str, c: *Choice) Vector[*Lang] {
         val why: str = lang.absence(l, c);
         if (why != nil) {
             if (t.eq(l.role, "baseline")) { t.die(t.f("{} is the baseline and cannot sit out: {}", l.name, why)); }
+            lang.name_absent_compiler(l);
             lang.select(l, c);
             if (t.len[*Variant](?l.variants) == 0) { cnt; }
             l.sits_out = why;

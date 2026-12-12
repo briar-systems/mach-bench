@@ -232,7 +232,7 @@ are free for the build to read as `{variant.<key>}`, apart from these:
 
 | key | meaning |
 | --- | --- |
-| `label` | the column heading (default: the id) |
+| `label` | the column heading, naming the compiler and its setting as the build invokes them, as `{word} -O3` or `zig ReleaseSafe`. Placeholders are expanded, and it is unique within the language (default: the id) |
 | `note` | a few words on what it is, shown in the table's header |
 | `when` | `default`, `native` (added under `--native`), `fast-math` (the set under `--fast-math`, replacing the default) or `explicit` (only when named with `--variant <lang>.<id>`). The default is `default` |
 | `tiers` | the tiers it serves (default both). A language that builds its workload kernels at one setting and its codegen kernels at another, such as Rust with and without bounds checks, declares two variants of one tier each |
@@ -265,6 +265,7 @@ alone as an argument and is spliced in. An unknown name is refused.
 | placeholder | value |
 | --- | --- |
 | `{compiler}` | the compiler, resolved to a path |
+| `{word}` | the compiler's bare name, as `gcc` or `clang`: the name it was found by without directory or `.exe`, or the first probe when the language sits out |
 | `{src}` | the language directory, or its staged copy |
 | `{work}` | `out/bench/<lang>/<variant>`, a directory of the variant's own |
 | `{exe}` | the host's executable suffix, `.exe` on Windows |
