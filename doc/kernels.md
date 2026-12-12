@@ -53,12 +53,14 @@ ratio was read. No workload is tuned or dropped for its number.
 
 Each workload is one file per language: `lang/c/work/<name>.c`,
 `lang/mach/src/work/<name>.mach`, `lang/cpp/work/<name>.cpp`,
-`lang/rust/src/work/<name>.rs`,
-`lang/zig/src/work/<name>.zig` and `lang/go/work/<name>.go`. The peers use
+`lang/rust/src/work/<name>.rs`, `lang/zig/src/work/<name>.zig`,
+`lang/go/work/<name>.go` and `lang/hare/work/<name>/<name>.ha`. The peers use
 their own std the same way: C++ `std::vector`, `std::unordered_map`,
 `std::sort` and `std::format_to`, Rust `Vec`, `HashMap` and `sort_by`, Zig
 `ArrayList`, its hash maps and `std.sort`, Go slices, `map` and
-`slices.SortFunc`. A file holds an `init`, which builds the
+`slices.SortFunc`, Hare slices, `sort::sort` and `fmt`. Hare's stdlib has no
+hash map, so its `word_freq` and `hash_map` write their own open-addressed
+tables. A file holds an `init`, which builds the
 input from the workload's own seed before anything is timed, and the run,
 which does the whole job and frees what it made.
 
@@ -134,7 +136,7 @@ harness before believing any other row.
 
 `vec_saxpy` writes `f32x4` over array windows in mach and the GCC vector
 extension over unaligned loads in C. A language with no explicit vector type,
-such as Go, declares it absent.
+such as Go or Hare, declares it absent.
 
 `call_indirect` goes through an exported table of data-dependent function
 pointers so neither GCC nor Clang devirtualises it. `op_dispatch` uses an
@@ -181,7 +183,8 @@ that measure the machine rather than the compiler.
 
 Kernels are registered in a table on each side. The driver has no per-kernel
 knowledge and needs no changes. Every other language either ports the kernel
-or lists it under `absent` in its `lang.toml` (a codegen kernel only).
+or lists it under `[absent]` in its `lang.toml` with the reason (a codegen
+kernel only).
 
 Every kernel's entry in both registries has the **same name, same `iters`,
 same `tol`, same `group`, same `tier`**, and `REGISTRY_LEN` in
@@ -213,9 +216,9 @@ one repetition lands in the low milliseconds.
    to `+ - * /` and `sqrt`, with a `tol` of `1e-9` for contraction.
 
 A kernel of either tier is then ported to every peer under `lang/cpp/`,
-`lang/rust/`, `lang/zig/` and `lang/go/`, under the same name with the same `iters`, `tol`,
-`group` and `tier`. A codegen kernel a peer cannot write as the same
-statements goes in its `absent` list instead
+`lang/rust/`, `lang/zig/`, `lang/go/` and `lang/hare/`, under the same name with
+the same `iters`, `tol`, `group` and `tier`. A codegen kernel a peer cannot
+write as the same statements goes in its `[absent]` table instead
 ([languages.md](languages.md#the-languages)).
 
 Then run `mach run . -- --check --filter <name>` and confirm `chk` is `=`, and

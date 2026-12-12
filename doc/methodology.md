@@ -65,7 +65,7 @@ would depend on whatever is linked ahead of it. Every codegen kernel function,
 and every function one calls, therefore starts on a 64-byte boundary where
 the language can say so (`#[align(64)]` in `lang/mach/src/kernels.mach`,
 `-falign-functions=64` for C and C++, `align(64)` in Zig), and adding or changing one
-kernel does not move another's code. Stable Rust and Go cannot align a
+kernel does not move another's code. Stable Rust, Go and Hare cannot align a
 function, so their codegen rows carry the toolchain's own placement. The
 workloads are built as ordinary programs, with no alignment asked for: a
 workload is many functions, and how a compiler lays them out is part of what it
@@ -122,4 +122,6 @@ suite to get numbers for your machine and toolchain.
   disagreement (the run prints a warning, and the timings should not be
   trusted).
 - A cell reads `absent` where the language declares it cannot express the
-  kernel, and `-` where a column does not serve the kernel's tier.
+  kernel, or cannot build on the run's host or at its level, and `-` where a
+  column does not serve the kernel's tier. A language that sat the whole run
+  out shows its reason in place of its toolchain.
