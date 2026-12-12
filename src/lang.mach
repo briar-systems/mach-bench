@@ -41,7 +41,8 @@ use t: driver.text;
 # manifest:   the manifest's path
 # doc:        the parsed manifest
 # compiler:   the compiler, resolved to a path
-# word:       the name the compiler was found by, as `gcc` or `clang`
+# word:       the compiler's bare name, as `gcc` or `clang`: the name it was
+#             found by, or the first probe when the language sits out
 # version:    the compiler's first line of version output
 # toolchain:  the version as records carry it
 # components: versions of further measured parts
@@ -74,7 +75,7 @@ pub rec Lang {
 # lang:      the language
 # id:        the table name under [variant]
 # table:     the table itself, read by `{variant.<key>}`
-# label:     the column heading
+# label:     the column heading, expanded: `{word} -O3` reads `gcc -O3`
 # note:      a few words on what it is
 # when:      `default`, `native`, `fast-math` or `explicit`
 # reference: the baseline variant ratios are drawn against
@@ -247,6 +248,7 @@ pub fun discover(root: str) Vector[*Lang] {
 pub fun scope(l: *Lang, c: *Choice) expand.Scope {
     var s: expand.Scope = expand.Scope{vars: t.list[Var](), options: l.options, from: l.manifest};
     expand.set(?s, "compiler", l.compiler);
+    expand.set(?s, "word", l.word);
     expand.set(?s, "src", l.src);
     expand.set(?s, "exe", host.exe());
     expand.set(?s, "sys", host.sys());
@@ -284,7 +286,7 @@ pub fun find_compiler(l: *Lang) bool {
                 val path: str = proc.resolve(word);
                 if (path == nil) { t.die(t.f("{} names {}, which is not on PATH", var_name, word)); }
                 l.compiler = path;
-                l.word     = word;
+                l.word     = bare(word);
                 ret true;
             }
         }
@@ -296,12 +298,33 @@ pub fun find_compiler(l: *Lang) bool {
         val path: str = proc.resolve(word);
         if (path != nil) {
             l.compiler = path;
-            l.word     = word;
+            l.word     = bare(word);
             ret true;
         }
         i = i + 1;
     }
     ret false;
+}
+
+# a compiler's name without its directory or `.exe`, as `CC` may name a path
+fun bare(word: str) str {
+    var start: usize = 0;
+    var n:     usize = 0;
+    for (word[n] != 0) {
+        if (word[n] == '/' || word[n] == '\\') { start = n + 1; }
+        n = n + 1;
+    }
+    var end: usize = n;
+    if (end - start > 4 && t.eq(t.slice(word, end - 4, 4), ".exe")) { end = end - 4; }
+    ret t.slice(word, start, end - start);
+}
+
+# name the compiler of a language that sits out, which no one looks for, by its
+# first probe, so its labels still read
+pub fun name_absent_compiler(l: *Lang) {
+    var probes: Vector[str] = strings(l, ?l.doc, "compiler.probe");
+    if (t.len[str](?probes) == 0) { t.die(t.f("{}: compiler.probe names no compiler", l.manifest)); }
+    l.word = t.at[str](?probes, 0)[0];
 }
 
 # ask the compiler its version: the first non-empty line it prints
@@ -366,11 +389,12 @@ pub fun select(l: *Lang, c: *Choice) {
         vr.lang      = l;
         vr.id        = id.some;
         vr.table     = vt;
-        vr.label     = str_or(vt, "label", id.some);
         vr.note      = str_or(vt, "note", "");
         vr.when      = when;
         vr.reference = bool_or(vt, "reference", false);
         vr.work      = proc.join(l.work, id.some);
+        var vs: expand.Scope = variant_scope(vr, c);
+        vr.label = expand.text(?vs, str_or(vt, "label", id.some));
         var tiers: Vector[str] = strings(l, vt, "tiers");
         if (t.len[str](?tiers) == 0) {
             vr.codegen  = true;

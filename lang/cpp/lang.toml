@@ -59,19 +59,19 @@ args = ["-march=x86-64-v3"]
 args = ["-march=x86-64-v4"]
 
 [variant.O3]
-label = "c++ -O3"
+label = "{word} -O3"
 note = "-std=c++20 -O3 -DNDEBUG"
 flags = ["-O3"]
 
 # the host's whole ISA, the ceiling, as C's native variant
 [variant.native]
-label = "c++ native"
+label = "{word} -O3 native"
 flags = ["-O3", "-march=native"]
 when = "native"
 
 # reassociation allowed, compared only against a reassociating build of each
 # other language
 [variant.fast]
-label = "c++ fast"
+label = "{word} -ffast-math"
 flags = ["-O3", "-ffast-math"]
 when = "fast-math"

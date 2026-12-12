@@ -44,6 +44,6 @@ cpu = "x86_64_v3"
 cpu = "x86_64_v4"
 
 [variant.release]
-label = "zig"
+label = "zig ReleaseSafe"
 mode = "ReleaseSafe"
 note = "ReleaseSafe; codegen kernels @setRuntimeSafety(false)"

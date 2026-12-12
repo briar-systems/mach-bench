@@ -44,6 +44,6 @@ env = { GOAMD64 = "v4" }
 # no fast-math or native variant: go has neither switch, so those runs leave
 # go out
 [variant.release]
-label = "go"
+label = "go build"
 note = "go build, codegen package -gcflags=-B"
 env = { GOTOOLCHAIN = "local", CGO_ENABLED = "0" }

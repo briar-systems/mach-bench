@@ -49,5 +49,5 @@ args = ["-C", "target-cpu=x86-64-v3"]
 args = ["-C", "target-cpu=x86-64-v4"]
 
 [variant.release]
-label = "rust"
+label = "rustc opt-level=3"
 note = "rustc -C opt-level=3, cargo's release profile"

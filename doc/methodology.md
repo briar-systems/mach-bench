@@ -94,13 +94,13 @@ The rows below are a **format illustration**, not a published result. Run the
 suite to get numbers for your machine and toolchain.
 
 ```
-  kernel                cc -O2     cc -O3       mach     vs O2     vs O3    faster │ slower   chk
-  -------------------------------------------------------------------------------------------------
+  kernel                gcc -O2    gcc -O3  mach -p release     vs O2     vs O3    faster │ slower   chk
+  ------------------------------------------------------------------------------------------------------
   array loops
-    f32_saxpy          9.23 us    9.35 us   98.32 us    10.65x    10.51x           │███████▸    =
-    u64_fnv1a        309.56 us  309.45 us  309.59 us     1.00x     1.00x           │            =
-    copy_short        77.25 us   77.28 us   21.85 us     0.28x     0.28x   ▐███████│            =
-    geomean                                              1.44x     1.43x           │██
+    f32_saxpy           9.23 us    9.35 us         98.32 us    10.65x    10.51x           │███████▸    =
+    u64_fnv1a         309.56 us  309.45 us        309.59 us     1.00x     1.00x           │            =
+    copy_short         77.25 us   77.28 us         21.85 us     0.28x     0.28x   ▐███████│            =
+    geomean                                                     1.44x     1.43x           │██
 ```
 
 - Times are **per kernel invocation**, one full pass over that kernel's inputs.

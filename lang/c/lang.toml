@@ -50,24 +50,24 @@ args = ["-march=x86-64-v3"]
 args = ["-march=x86-64-v4"]
 
 [variant.O2]
-label = "cc -O2"
+label = "{word} -O2"
 flags = ["-O2"]
 
 # the like-for-like optimizing baseline, so the one every ratio is drawn against
 [variant.O3]
-label = "cc -O3"
+label = "{word} -O3"
 flags = ["-O3"]
 reference = true
 
 # the host's whole ISA, not the baseline: the ceiling, not a like-for-like number
 [variant.native]
-label = "cc native"
+label = "{word} -O3 native"
 flags = ["-O3", "-march=native"]
 when = "native"
 
 # reassociation allowed, compared only against a reassociating build of each
 # other language
 [variant.fast]
-label = "cc fast"
+label = "{word} -ffast-math"
 flags = ["-O3", "-ffast-math"]
 when = "fast-math"

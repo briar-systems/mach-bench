@@ -86,6 +86,8 @@ rec Pair {
 rec Layout {
     v:      *View;
     w:      i64;
+    cws:    Vector[i64];
+    pws:    Vector[i64];
     pairs:  Vector[Pair];
     filter: str;
 }
@@ -127,6 +129,21 @@ fun subjects(lay: *Layout) i64 {
     ret n;
 }
 
+fun wider(x: i64, y: i64) i64 {
+    if (x > y) { ret x; }
+    ret y;
+}
+
+fun sum(widths: *Vector[i64]) i64 {
+    var n: i64   = 0;
+    var i: usize = 0;
+    for (i < t.len[i64](widths)) {
+        n = n + t.at[i64](widths, i)[0];
+        i = i + 1;
+    }
+    ret n;
+}
+
 fun pair_head(lay: *Layout, p: *Pair) str {
     if (subjects(lay) == 1) { ret t.f("vs {}", col(lay.v, p.against).variant); }
     ret t.f("{}/{}", col(lay.v, p.col).label, col(lay.v, p.against).variant);
@@ -145,15 +162,16 @@ fun row_line(lay: *Layout, r: *Row) str {
     t.put(b, t.left(t.f("  {}", r.kernel), lay.w));
     var i: usize = 0;
     for (i < t.len[*Column](?v.cols)) {
-        t.put(b, t.right(time_cell(an.cell(r, i)), 11));
+        t.put(b, t.right(time_cell(an.cell(r, i)), t.at[i64](?lay.cws, i)[0]));
         i = i + 1;
     }
     var p: usize = 0;
     for (p < t.len[Pair](?lay.pairs)) {
         val pr: *Pair    = t.at[Pair](?lay.pairs, p);
         val x:  opt[f64] = an.ratio(r, pr.col, pr.against);
-        if (sel x.some) { t.put(b, t.right(t.ratio(x.some), 10)); }
-        or              { t.put(b, t.right("-", 10)); }
+        val pw: i64      = t.at[i64](?lay.pws, p)[0];
+        if (sel x.some) { t.put(b, t.right(t.ratio(x.some), pw)); }
+        or              { t.put(b, t.right("-", pw)); }
         p = p + 1;
     }
     val sx: opt[f64] = an.ratio(r, v.subject, v.ref);
@@ -169,13 +187,14 @@ fun mean_line(lay: *Layout, label: str, f: an.Filter) str {
     val b: *t.Buf = t.buf();
     t.put(b, "  ");
     t.put(b, t.left(label, lay.w));
-    t.rep(b, " ", 11 * t.len[*Column](?v.cols)::i64);
+    t.rep(b, " ", sum(?lay.cws));
     var p: usize = 0;
     for (p < t.len[Pair](?lay.pairs)) {
         val pr: *Pair      = t.at[Pair](?lay.pairs, p);
         val s:  an.Summary = an.geomean(v, pr.col, pr.against, f);
-        if (s.n > 0) { t.put(b, t.right(t.ratio(s.value), 10)); }
-        or           { t.put(b, t.right("-", 10)); }
+        val pw: i64        = t.at[i64](?lay.pws, p)[0];
+        if (s.n > 0) { t.put(b, t.right(t.ratio(s.value), pw)); }
+        or           { t.put(b, t.right("-", pw)); }
         p = p + 1;
     }
     t.put(b, geobar(an.geomean(v, v.subject, v.ref, f)));
@@ -316,6 +335,20 @@ pub fun render(full: *View, filter: str) str {
         if (n > lay.w) { lay.w = n; }
         i = i + 1;
     }
+    # each column fits its heading and a time, each ratio its heading and a
+    # space ahead of it
+    lay.cws = t.list[i64]();
+    var k: usize = 0;
+    for (k < t.len[*Column](?v.cols)) {
+        t.push[i64](?lay.cws, wider(str_len(col(v, k).label)::i64 + 2, 11));
+        k = k + 1;
+    }
+    lay.pws = t.list[i64]();
+    var h: usize = 0;
+    for (h < t.len[Pair](?lay.pairs)) {
+        t.push[i64](?lay.pws, wider(str_len(pair_head(?lay, t.at[Pair](?lay.pairs, h)))::i64 + 1, 10));
+        h = h + 1;
+    }
 
     val b: *t.Buf = t.buf();
     t.put(b, header(v));
@@ -323,14 +356,12 @@ pub fun render(full: *View, filter: str) str {
     t.put(b, t.left("kernel", lay.w));
     var c: usize = 0;
     for (c < t.len[*Column](?v.cols)) {
-        t.put(b, t.right(col(v, c).label, 11));
+        t.put(b, t.right(col(v, c).label, t.at[i64](?lay.cws, c)[0]));
         c = c + 1;
     }
     var p: usize = 0;
     for (p < t.len[Pair](?lay.pairs)) {
-        # a space ahead of every heading, so a long one never runs into the last
-        t.put(b, " ");
-        t.put(b, t.right(pair_head(?lay, t.at[Pair](?lay.pairs, p)), 9));
+        t.put(b, t.right(pair_head(?lay, t.at[Pair](?lay.pairs, p)), t.at[i64](?lay.pws, p)[0]));
         p = p + 1;
     }
     t.put(b, "   ");
@@ -339,7 +370,7 @@ pub fun render(full: *View, filter: str) str {
     t.rep(b, " ", BN - 7);
     t.put(b, t.right("chk", 5));
     t.put(b, "\n");
-    val rulew: i64    = 2 + lay.w + 11 * t.len[*Column](?v.cols)::i64 + 10 * t.len[Pair](?lay.pairs)::i64 + 3 + 2 * BN + 1 + 5;
+    val rulew: i64    = 2 + lay.w + sum(?lay.cws) + sum(?lay.pws) + 3 + 2 * BN + 1 + 5;
     val rule:  *t.Buf = t.buf();
     t.rep(rule, "-", rulew);
     t.putf(b, "  {}\n", t.text(rule));
