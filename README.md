@@ -96,6 +96,8 @@ loop: calls, records, branches, recursion, and error handling.
 | `op_dispatch` | sixteen-way if/else chain | a long chain over an unpredictable opcode stream |
 | `parse_ints` | decimal integers from bytes | short data-dependent loops and byte compares |
 | `tree_sum` | recursive tree walk | recursion whose shape comes from the data |
+| `cb_crossed` | mach comparator handed to a platform callback | the cost of crossing from mach's convention to the platform's |
+| `cb_platform` | the same comparator marked platform | the same callback with no crossing |
 
 **idioms** — rows where the two languages do not share one way of writing the
 thing, so each side uses its own. They are reported, and kept out of the overall
@@ -119,6 +121,14 @@ both sides because Mach has no `switch`. `call_direct`, `rec_return` and
 `result_wide` mark their callees never-inline on both sides
 (`#[inline("never")]` and `__attribute__((noinline))`), so the call is a real
 one.
+
+`cb_crossed` and `cb_platform` hand a comparator to a never-inlined consumer
+whose parameter is a `#[convention("platform")]` function type, 65535 calls a
+run. Where the target places the comparator's signature alike under mach's
+convention and the platform's, mach names the function directly and the two
+rows are the same code. Where it does not, as on windows-x86_64, `cb_crossed`
+goes through a compiler-made `$platform` entry. The C side reads its
+comparator through a volatile so the call stays indirect.
 
 `recurse_fib` and `tree_sum` measure a recursion rewrite GCC has and Mach does
 not: GCC turns one of the two recursive calls into a loop with an accumulator
