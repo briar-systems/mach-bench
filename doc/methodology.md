@@ -41,7 +41,7 @@ scheduling noise.
 
 **Geomeans over what was measured.** A group's or a tier's geomean covers the
 kernels both columns measured. A language that declares kernels absent is
-averaged over fewer of them, and the charts and summary say so as `(n of m)`
+averaged over fewer of them, and summary.md says so as `(n of m)`
 rather than comparing means over different sets as if they were alike.
 
 **Interleaving.** The binaries are run round-robin for `--rounds` passes (default

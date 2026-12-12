@@ -419,8 +419,3 @@ fun has_table(l: *Lang, path: str) bool {
     val got: opt[*value.Table] = lookup.get_table(?l.doc, path);
     ret sel got.some;
 }
-
-# whether a language declares a kernel absent
-pub fun is_absent(l: *Lang, kernel: str) bool {
-    ret contains(?l.absent, kernel);
-}
