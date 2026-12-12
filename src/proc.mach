@@ -97,9 +97,11 @@ pub fun show(args: *Vector[str]) str {
 # args:  the program, already resolved, then its arguments
 # extra: environment variables laid over this process's own
 # out:   handle for its stdout, or os.INVALID_HANDLE to inherit
-pub fun run(args: *Vector[str], extra: *Vector[Var], out: usize) i64 {
+# dir:   the directory it runs in, nil for this process's own
+pub fun run(args: *Vector[str], extra: *Vector[Var], out: usize, dir: Path) i64 {
     var options: exec.SpawnOptions = exec.spawn_options();
     options.stdout = out;
+    if (dir != nil) { options.cwd = dir; }
     val program: str                         = t.at[str](args, 0)[0];
     val child:   res[exec.Child, exec.Error] = exec.spawn_with_options(program, argv_of(args), environment(extra), options);
     if (sel child.err) { t.die(t.f("cannot start {}: {}", program, exec.error_message(child.err))); }
@@ -115,13 +117,14 @@ pub fun run_to(args: *Vector[str], extra: *Vector[Var], file: Path) i64 {
     if (sel made.err) { t.die(t.f("cannot create {}: {}", file, io_error.kind_name(made.err.kind))); }
     var f: fs.File = made.ok;
     fin { fs.close(?f); }
-    ret run(args, extra, f.handle.value);
+    ret run(args, extra, f.handle.value, nil);
 }
 
 # run a command whose stdout the driver keeps out of its own: a build's chatter
-# goes to stderr, so stdout holds only what the driver itself reports
-pub fun run_quiet(args: *Vector[str], extra: *Vector[Var]) i64 {
-    ret run(args, extra, os.stderr());
+# goes to stderr, so stdout holds only what the driver itself reports. dir is
+# the directory it runs in, nil for this process's own
+pub fun run_quiet(args: *Vector[str], extra: *Vector[Var], dir: Path) i64 {
+    ret run(args, extra, os.stderr(), dir);
 }
 
 # the whole of a file, or nil when it cannot be read

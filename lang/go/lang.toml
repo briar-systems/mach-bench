@@ -1,12 +1,13 @@
 # go, a peer. see doc/languages.md for the contract this file fills in.
 
-# vec_saxpy: go has no explicit vector type to write four lanes with.
-# cb_crossed, cb_platform: go has no platform calling convention outside cgo,
-# so there is no convention to cross or to mark
 [lang]
 title = "Go"
 role = "peer"
-absent = ["vec_saxpy", "cb_crossed", "cb_platform"]
+
+[absent]
+vec_saxpy = "go has no explicit vector type to write four lanes with"
+cb_crossed = "go has no platform calling convention outside cgo, so there is no convention to cross"
+cb_platform = "go has no platform calling convention outside cgo, so there is no convention to mark"
 
 [compiler]
 env = "GO"

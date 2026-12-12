@@ -20,11 +20,12 @@ between records with the same `run`.
 | `lang`, `title`, `role` | the language's directory, display name and role (`baseline`, `subject`, `peer`) |
 | `variant`, `label`, `note` | the variant's id, column heading and description |
 | `reference` | `true` on the baseline variant every ratio is drawn against |
-| `toolchain` | the compiler's version |
+| `toolchain` | the compiler's version, or `null` when the language sat the run out |
 | `components` | versions of further measured parts, as `{"std": "10.9.1"}` for mach |
 | `tiers` | the tiers the variant serves |
 | `kernel`, `group`, `tier` | the kernel, its table group, and `workload` or `codegen` |
-| `absent` | `true` when the language declares it cannot express the kernel. `ns`, `spread` and `checksum` are then `null` |
+| `absent` | `true` when the language declares it cannot express the kernel, or has no build on the run's host or at its level. `ns`, `spread` and `checksum` are then `null` |
+| `reason` | why the kernel is absent, from the language's manifest, or `null` when it is not |
 | `iters` | kernel calls per timed repetition |
 | `ns` | the fastest per-call time across rounds, in nanoseconds |
 | `spread` | slowest over fastest across rounds. Above 1.25 the machine was busy |
