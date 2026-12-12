@@ -35,16 +35,24 @@ Every kernel belongs to one tier.
   reported apart from the headline.
 
 A language that cannot express a codegen kernel as the same statements
-declares it absent. That is a valid result, not a failure.
+declares it absent, with the reason. That is a valid result, not a failure.
+
+A language whose toolchain does not reach a host, or cannot build at an
+instruction-set level, declares that too, and a run there records every kernel
+of that language absent with the reason rather than failing. Hare is the
+example: it targets neither darwin nor windows, and its backend emits the
+architecture's baseline and nothing above it.
 
 ## The languages
 
-C is the baseline and mach the subject. C++, Rust, Zig and Go are peers. Each
-peer's `lang.toml` states its flags and the reason for each choice below. CI
-installs the same pinned toolchains on every runner (`RUST_VERSION`,
-`GO_VERSION` and `ZIG_VERSION` in `.github/workflows/ci.yml`). C++ is the
-runner's own compiler of the C column's family: a run sets `CXX` to `g++`
-beside `CC=gcc` and to `clang++` beside `CC=clang`.
+C is the baseline and mach the subject. C++, Rust, Zig, Go and Hare are peers.
+Each peer's `lang.toml` states its flags and the reason for each choice below.
+CI installs the same pinned toolchains on every runner (`RUST_VERSION`,
+`GO_VERSION` and `ZIG_VERSION` in `.github/workflows/ci.yml`), and builds Hare
+from its pinned releases (`HARE_VERSION`, `HAREC_VERSION` and `QBE_VERSION`) on
+the Linux runners, the only hosts it targets. C++ is the runner's own compiler
+of the C column's family: a run sets `CXX` to `g++` beside `CC=gcc` and to
+`clang++` beside `CC=clang`.
 
 | language | build | workload tier | codegen tier | absent |
 | --- | --- | --- | --- | --- |
@@ -54,6 +62,7 @@ beside `CC=gcc` and to `clang++` beside `CC=clang`.
 | Rust | `rustc -C opt-level=3 -C codegen-units=16`, cargo's release profile written out, kernels in a crate of their own | std (`Vec`, `HashMap` with its default SipHash, `sort_by`, `write!`), bounds checks on | reads and writes through raw pointers, which is Rust's unchecked spelling | `vec_saxpy`: `std::simd` is unstable, and stable Rust has only per-architecture intrinsics |
 | Zig | `zig build-exe -O ReleaseSafe`, with `-mcpu` always named since Zig otherwise builds for the host | std, safety checks on | `@setRuntimeSafety(false)` in each kernel | none |
 | Go | `go build`, with `-gcflags=<codegen package>=-B` | std (`map`, `slices`, `fmt`), bounds checks on, `runtime.GC()` settles the collector before each timed repetition | the codegen package alone is built with `-B`, which turns its bounds checks off | `vec_saxpy`: Go has no vector type. `cb_crossed`, `cb_platform`: Go has no platform calling convention outside cgo |
+| Hare | `hare build -R`, harec lowering to qbe, which has no optimisation levels and never inlines | stdlib (`sort::sort`, `fmt` into a `memio` stream, `math`), bounds and nil checks on. The stdlib has no hash map, so the two workloads that need one write their own table, as a Hare program does | indexing through unbounded array pointers, `*[*]T`, Hare's unchecked spelling | `vec_saxpy`: Hare has no vector type. Every kernel on darwin and windows, and at every level above `baseline` |
 
 **Why Zig runs ReleaseSafe.** Zig has no single release mode. It offers
 ReleaseFast, ReleaseSafe and ReleaseSmall, and a project chooses one. The
@@ -75,15 +84,16 @@ instrumented default.
 | Rust | the default global allocator (`System`, the platform's `malloc`) | what a Rust program gets unless it opts into another |
 | Zig | `std.heap.smp_allocator` | std's release allocator. In ReleaseSafe, the allocator `main` is handed is the leak-checking `SafeAllocator`, a debugging aid that release code replaces |
 | Go | the runtime's allocator and collector, at the default `GOGC` | Go has no other. The harness runs `runtime.GC()` before each timed repetition and never disables collection |
+| Hare | the runtime's `rt::malloc` | a Hare program links no libc unless it asks to, so this is the allocator it gets. It poisons a freed block and checks the poison when it hands the block out again, which is part of how Hare ships |
 
 No peer builds with any other instrumentation either: no race detector or
 coverage in Go, and no debug assertions or overflow checks in Rust, which
 rustc leaves off above `opt-level=0`.
 
 **Placement.** C, C++ and mach start every codegen function on a 64-byte
-boundary, and Zig does the same with `align(64)`. Stable Rust and Go have no way to align
-a function, so their codegen rows carry whatever placement the toolchain gives
-them. See [methodology.md](methodology.md).
+boundary, and Zig does the same with `align(64)`. Stable Rust, Go and Hare have
+no way to align a function, so their codegen rows carry whatever placement the
+toolchain gives them. See [methodology.md](methodology.md).
 
 ## The result protocol
 
@@ -140,7 +150,16 @@ manifest may hold placeholders (see below).
 | --- | --- |
 | `title` | the display name (default: the directory name) |
 | `role` | `baseline`, `subject` or `peer` (default `peer`). Exactly one language is the baseline, and every ratio is against it. At most one is the subject, which the table's bar follows and summary.md lists first |
-| `absent` | kernels the language declares it cannot express, by name |
+
+### `[absent]`
+
+Each key is a kernel the language declares it cannot express, and its value is
+the reason, which every absent record carries:
+
+```toml
+[absent]
+vec_saxpy = "hare has no vector type to write four lanes with"
+```
 
 ### `[compiler]`
 
@@ -169,7 +188,9 @@ path `unless` exists, as `mach dep pull` on a fresh clone.
 ### `[build]`
 
 `run` is a list of commands that build one variant's harness. `exe` is the path
-it builds. The driver runs the build once per variant, with `{variant.*}` and
+it builds. `dir`, when given, is the directory the commands run in, for a
+toolchain that finds a program's modules under its working directory, as Hare
+does. The driver runs the build once per variant, with `{variant.*}` and
 `{level.*}` set.
 
 ### `[asm]`
@@ -191,6 +212,18 @@ table for it is refused rather than built at another level. The table's keys
 are free: the build reads them as `{level.<key>}`. An `env` table inside it
 sets environment variables for the build, which is how Go would take
 `GOAMD64 = "v3"`.
+
+A level the language cannot build at is declared with an `absent` key holding
+the reason. A run at that level then records the language's kernels absent
+with that reason instead of refusing the run.
+
+### `[target.<sys>-<arch>]`
+
+A host the language's toolchain does not reach, named as the driver spells it
+(`darwin-aarch64`, `windows-x86_64` and so on), is declared with an `absent`
+key holding the reason. A run on that host records the language's kernels
+absent with that reason, without looking for its compiler. The baseline may
+declare neither kind of absence, since every ratio is against it.
 
 ### `[variant.<id>]`
 
@@ -248,7 +281,9 @@ alone as an argument and is spliced in. An unknown name is refused.
    under the shared names.
 2. Write `lang.toml` with `role = "peer"`, a `baseline` level, any raised levels
    it can build at, and at least one variant per tier it serves.
-3. List the codegen kernels it cannot express under `absent`.
+3. List the codegen kernels it cannot express under `[absent]`, each with its
+   reason, and any host or level it cannot build for as an `absent` key of
+   `[target.<sys>-<arch>]` or `[level.<name>]`.
 4. Run `mach run . -- --check --lang c --lang <name>` and confirm every row is
    `=` or `~`.
 5. Install its toolchain in `.github/workflows/ci.yml`'s bench job, so releases

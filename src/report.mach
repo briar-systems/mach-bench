@@ -55,7 +55,7 @@ fun one(o: *ndjson.Object, r: *Record) {
     ok(ndjson.field_str(o, "label", c.label));
     ok(ndjson.field_str(o, "note", c.note));
     ok(ndjson.field_bool(o, "reference", c.reference));
-    ok(ndjson.field_str(o, "toolchain", c.toolchain));
+    ok(ndjson.field_str_or_null(o, "toolchain", c.toolchain));
     var comps: ndjson.Object;
     ok(ndjson.field_object_begin(o, "components", ?comps));
     var i: usize = 0;
@@ -75,6 +75,7 @@ fun one(o: *ndjson.Object, r: *Record) {
     ok(ndjson.field_str(o, "group", r.group));
     ok(ndjson.field_str(o, "tier", r.tier));
     ok(ndjson.field_bool(o, "absent", r.absent));
+    ok(ndjson.field_str_or_null(o, "reason", r.reason));
     ok(ndjson.field_i64(o, "iters", r.iters));
     ok(ndjson.field_f64(o, "tol", r.tol));
     if (r.absent) {
@@ -238,12 +239,15 @@ pub fun read(path: str, into: *Results) {
             }
             t.push[*Column](?into.cols, col);
         }
+        # a column with no toolchain sat the run out, for the reason its records give
+        if (col.toolchain == nil && col.sits_out == nil) { col.sits_out = text(path, o, "reason"); }
         t.push[Record](?into.records, Record{
             col:      col,
             kernel:   text(path, o, "kernel"),
             group:    text(path, o, "group"),
             tier:     text(path, o, "tier"),
             absent:   flag(o, "absent"),
+            reason:   text(path, o, "reason"),
             iters:    number(path, o, "iters")::i64,
             ns:       number(path, o, "ns"),
             spread:   number(path, o, "spread"),

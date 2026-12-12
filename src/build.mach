@@ -47,8 +47,9 @@ fun add_env(s: *expand.Scope, tbl: *value.Table, out: *Vector[Var]) {
     }
 }
 
-# run every command of an array of commands, ending the run on a failure
-fun run_all(s: *expand.Scope, cmds: *value.Array) {
+# run every command of an array of commands in a directory, nil for the
+# driver's own, ending the run on a failure
+fun run_all(s: *expand.Scope, cmds: *value.Array, dir: str) {
     var extra: Vector[Var] = env_of(s);
     var i:     usize       = 0;
     for (i < lookup.array_len(cmds)) {
@@ -58,7 +59,7 @@ fun run_all(s: *expand.Scope, cmds: *value.Array) {
         if (c.some.tag != value.TYPE_ARRAY) { t.die(t.f("{}: a command that is not an array of arguments", s.from)); }
         var argv: Vector[str] = expand.args(s, ?c.some.data.array);
         if (t.len[str](?argv) == 0) { cnt; }
-        val code: i64 = proc.run_quiet(?argv, ?extra);
+        val code: i64 = proc.run_quiet(?argv, ?extra, dir);
         if (code != 0) { t.die(t.f("{} exited with {}", proc.show(?argv), code)); }
     }
 }
@@ -99,7 +100,7 @@ pub fun prepare(l: *Lang, c: *Choice) {
         val cmds: opt[*value.Array] = commands(l, t.f("option.{}.run", o.name));
         if (sel cmds.none) { cnt; }
         var s: expand.Scope = lang.scope(l, c);
-        run_all(?s, cmds.some);
+        run_all(?s, cmds.some, nil);
     }
     val run: opt[*value.Array] = commands(l, "prepare.run");
     if (sel run.none) { ret; }
@@ -108,7 +109,7 @@ pub fun prepare(l: *Lang, c: *Choice) {
     if (sel unless.some) {
         if (proc.exists(expand.text(?s, unless.some))) { ret; }
     }
-    run_all(?s, run.some);
+    run_all(?s, run.some, nil);
 }
 
 # build one variant and find its binary
@@ -118,14 +119,18 @@ pub fun variant(v: *Variant, c: *Choice) {
     var s:    expand.Scope      = lang.variant_scope(v, c);
     val cmds: opt[*value.Array] = commands(l, "build.run");
     if (sel cmds.none) { t.die(t.f("{}: no build.run commands", l.manifest)); }
-    run_all(?s, cmds.some);
+    # the build runs in [build] dir when the manifest names one
+    var dir: str      = nil;
+    val in:  opt[str] = lookup.get_str(?l.doc, "build.dir");
+    if (sel in.some) { dir = expand.text(?s, in.some); }
+    run_all(?s, cmds.some, dir);
     val exe: opt[str] = lookup.get_str(?l.doc, "build.exe");
     if (sel exe.none) { t.die(t.f("{}: no build.exe path", l.manifest)); }
     v.exe = expand.text(?s, exe.some);
     if (!proc.exists(v.exe)) { t.die(t.f("{} built no binary at {}", l.manifest, v.exe)); }
     if (c.asm) {
         val asm_cmds: opt[*value.Array] = commands(l, "asm.run");
-        if (sel asm_cmds.some) { run_all(?s, asm_cmds.some); }
+        if (sel asm_cmds.some) { run_all(?s, asm_cmds.some, dir); }
     }
 }
 

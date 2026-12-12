@@ -1,12 +1,11 @@
 # Rust, a peer. see doc/languages.md for the contract this file fills in.
 
-# stable Rust has no portable vector type: std::simd is unstable in 1.96, and
-# the explicit-vector spelling it does have is per-architecture intrinsics,
-# which are not the same statements on every host
 [lang]
 title = "Rust"
 role = "peer"
-absent = ["vec_saxpy"]
+
+[absent]
+vec_saxpy = "stable rust has no portable vector type: std::simd is unstable, and per-architecture intrinsics are not the same statements on every host"
 
 [compiler]
 env = "RUSTC"

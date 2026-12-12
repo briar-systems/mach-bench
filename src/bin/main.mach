@@ -139,6 +139,18 @@ fun take_part(root: str, c: *Choice) Vector[*Lang] {
             if (t.eq(l.role, "baseline")) { t.die(t.f("{} is the baseline every ratio is against; --lang cannot leave it out", l.name)); }
             cnt;
         }
+        # a language that cannot build on this host or at this level sits the run
+        # out with its reason recorded, rather than failing it
+        val why: str = lang.absence(l, c);
+        if (why != nil) {
+            if (t.eq(l.role, "baseline")) { t.die(t.f("{} is the baseline and cannot sit out: {}", l.name, why)); }
+            lang.select(l, c);
+            if (t.len[*Variant](?l.variants) == 0) { cnt; }
+            l.sits_out = why;
+            print.eprintlnf("mach-bench: {} sits out: {}", l.name, why);
+            t.push[*Lang](?out, l);
+            cnt;
+        }
         if (!lang.find_compiler(l)) {
             if (required || t.len[str](?c.langs) > 0) { t.die(t.f("no compiler for {}: see {}", l.name, l.manifest)); }
             print.eprintlnf("mach-bench: skipping {}: no compiler found", l.name);
@@ -193,6 +205,8 @@ fun run_bench(line: *std_args.Parsed) i64 {
     var i:     usize         = 0;
     for (i < t.len[*Lang](?langs)) {
         val l: *Lang = t.at[*Lang](?langs, i)[0];
+        i = i + 1;
+        if (l.sits_out != nil) { cnt; }
         lang.read_version(l, ?c);
         build.prepare(l, ?c);
         var k: usize = 0;
@@ -201,7 +215,6 @@ fun run_bench(line: *std_args.Parsed) i64 {
             k = k + 1;
         }
         build.components(l, ?c);
-        i = i + 1;
     }
 
     val base: *Lang = t.at[*Lang](?langs, 0)[0];

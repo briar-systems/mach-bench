@@ -129,7 +129,7 @@ fun subjects(lay: *Layout) i64 {
 
 fun pair_head(lay: *Layout, p: *Pair) str {
     if (subjects(lay) == 1) { ret t.f("vs {}", col(lay.v, p.against).variant); }
-    ret t.f("{}/{}", col(lay.v, p.col).variant, col(lay.v, p.against).variant);
+    ret t.f("{}/{}", col(lay.v, p.col).label, col(lay.v, p.against).variant);
 }
 
 fun time_cell(c: *an.Cell) str {
@@ -222,8 +222,9 @@ fun level_text(v: *View) str {
     ret t.text(b);
 }
 
-# a column's toolchain with the versions of its components
+# a column's toolchain with the versions of its components, or why it sat the run out
 pub fun toolchain(c: *Column) str {
+    if (c.sits_out != nil) { ret t.f("absent: {}", c.sits_out); }
     val b: *t.Buf = t.buf();
     t.put(b, c.toolchain);
     var i: usize = 0;
@@ -327,7 +328,9 @@ pub fun render(full: *View, filter: str) str {
     }
     var p: usize = 0;
     for (p < t.len[Pair](?lay.pairs)) {
-        t.put(b, t.right(pair_head(?lay, t.at[Pair](?lay.pairs, p)), 10));
+        # a space ahead of every heading, so a long one never runs into the last
+        t.put(b, " ");
+        t.put(b, t.right(pair_head(?lay, t.at[Pair](?lay.pairs, p)), 9));
         p = p + 1;
     }
     t.put(b, "   ");
