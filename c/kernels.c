@@ -513,7 +513,12 @@ static double k_call_direct(void) {
 typedef int (*compare_fn)(const void *, const void *);
 static int cmp_i32(const void *a, const void *b) {
     int32_t x = *(const int32_t *)a, y = *(const int32_t *)b;
-    return (x > y) - (x < y);
+    if (x < y) {
+        return -1;
+    } else if (x > y) {
+        return 1;
+    }
+    return 0;
 }
 // read through a volatile so the compiler cannot clone consume for a known comparator and inline it, as gcc's
 // ipa-cp does at -O2, which would leave no call to measure
