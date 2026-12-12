@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-12
+
+### Fixed
+- Zig's workloads allocate from `std.heap.smp_allocator`, std's release
+  allocator, rather than the leak-checking `SafeAllocator` that ReleaseSafe
+  hands to `main`, which made Zig read about 7x C on `binary_trees`. Every
+  peer's allocator and the reason for it are recorded in its `lang.toml` and
+  doc/languages.md (#77).
+
 ## [0.8.0] - 2026-12-12
 
 ### Added
