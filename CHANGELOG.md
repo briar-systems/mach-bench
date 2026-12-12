@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-12
+
+### Changed
+- `cb_crossed` and `cb_platform` compare with an `if`/`or` chain in mach and
+  an `if`/`else if` chain in C, so the kernel is the same statements on both
+  sides. C used the branchless `(x > y) - (x < y)` before (#63).
+- The README summarizes the tiers and links
+  [machlang.org/performance](https://machlang.org/performance) in place of an
+  embedded chart, which GitHub could not display from a release asset (#70).
+
+### Removed
+- The SVG charts and their release assets. `render` merges results files into
+  `results.json` and `summary.md`, the two assets a release attaches (#70).
+
 ## [0.6.0] - 2026-12-12
 
 ### Added
@@ -192,7 +206,8 @@ First release.
   binary it found first, so a tree holding an `--all-targets` build no longer
   runs a darwin binary on linux (#3).
 
-[Unreleased]: https://github.com/briar-systems/mach-bench/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/briar-systems/mach-bench/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/briar-systems/mach-bench/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/briar-systems/mach-bench/compare/v0.5.2...v0.6.0
 [0.5.2]: https://github.com/briar-systems/mach-bench/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/briar-systems/mach-bench/compare/v0.5.0...v0.5.1
