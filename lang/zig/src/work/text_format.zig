@@ -8,8 +8,8 @@ const common = @import("common.zig");
 const TF_ROWS = 20000;
 
 const tf_names = [_][]const u8{
-    "alder",    "birch",   "cedar", "dogwood", "elm",    "fir", "ginkgo", "hazel",
-    "ironwood", "juniper", "kapok", "larch",   "maple",  "nutmeg", "oak", "poplar",
+    "alder",    "birch",   "cedar", "dogwood", "elm",   "fir",    "ginkgo", "hazel",
+    "ironwood", "juniper", "kapok", "larch",   "maple", "nutmeg", "oak",    "poplar",
 };
 
 var tf_name: [TF_ROWS]u32 = undefined;
