@@ -726,10 +726,57 @@ fun k_vec_saxpy() f64 {
     ret d.f32_out[0]::f64 + d.f32_out[d.N_SMALL / 2]::f64 + d.f32_out[d.N_SMALL - 1]::f64;
 }
 
+# a comparator a C-style consumer calls, by the platform's convention, as qsort calls its own
+#[convention("platform")]
+def Compare: fun(*i32, *i32) i32;
+
+# the comparator as ordinary mach code: named where a `Compare` is expected, it is reached through its entry of the
+# platform's convention, `cmp_mach$platform`, where the target places the signature differently under the two
+fun cmp_mach(a: *i32, b: *i32) i32 {
+    if (@a < @b) { ret -1; }
+    if (@a > @b) { ret 1; }
+    ret 0;
+}
+
+# the same comparator called by the platform's convention itself, which needs no entry
+#[convention("platform")]
+fun cmp_platform(a: *i32, b: *i32) i32 {
+    if (@a < @b) { ret -1; }
+    if (@a > @b) { ret 1; }
+    ret 0;
+}
+
+# a C-style consumer: every neighbouring pair compared through the function value it was handed
+#[align(KERNEL_ALIGN)]
+#[inline("never")]
+fun consume(cmp: Compare, a: *i32, n: i64) i64 {
+    var acc: i64 = 0;
+    var i:   i64 = 0;
+    for (i + 1 < n) {
+        acc = acc + (cmp(?a[i], ?a[i + 1])::i64) * (i & 7);
+        i   = i + 1;
+    }
+    ret acc;
+}
+
+# a mach comparator handed to a consumer of the platform's convention. c/kernels.c calls the same comparator through
+# a function pointer
+#[align(KERNEL_ALIGN)]
+fun k_cb_crossed() f64 {
+    ret consume(cmp_mach, ?d.i32_a[0], d.N_SMALL)::f64;
+}
+
+# the comparator marked `#[convention("platform")]`, handed over directly. c/kernels.c is the same code as
+# cb_crossed
+#[align(KERNEL_ALIGN)]
+fun k_cb_platform() f64 {
+    ret consume(cmp_platform, ?d.i32_a[0], d.N_SMALL)::f64;
+}
+
 # the registry, in the same order as c/kernels.c.
 # adding a kernel means bumping REGISTRY_LEN and adding the matching entry in
 # c/kernels.c -- the two registries must stay name-for-name identical.
-pub val REGISTRY_LEN: i64 = 36;
+pub val REGISTRY_LEN: i64 = 38;
 
 val G_LOOPS:   str = "array loops";
 val G_GENERAL: str = "general codegen";
@@ -772,6 +819,8 @@ pub val REGISTRY: [REGISTRY_LEN]h.Kernel = [REGISTRY_LEN]h.Kernel{
     h.Kernel{name: "op_dispatch", fn: k_op_dispatch, iters: 10, tol: 0.0, group: G_GENERAL, basis: LIKE},
     h.Kernel{name: "parse_ints", fn: k_parse_ints, iters: 10, tol: 0.0, group: G_GENERAL, basis: LIKE},
     h.Kernel{name: "tree_sum", fn: k_tree_sum, iters: 20, tol: 0.0, group: G_GENERAL, basis: LIKE},
+    h.Kernel{name: "cb_crossed", fn: k_cb_crossed, iters: 20, tol: 0.0, group: G_GENERAL, basis: LIKE},
+    h.Kernel{name: "cb_platform", fn: k_cb_platform, iters: 20, tol: 0.0, group: G_GENERAL, basis: LIKE},
 
     h.Kernel{name: "result_chain", fn: k_result_chain, iters: 100, tol: 0.0, group: G_IDIOMS, basis: IDIOM},
     h.Kernel{name: "result_wide", fn: k_result_wide, iters: 50, tol: 0.0, group: G_IDIOMS, basis: IDIOM},

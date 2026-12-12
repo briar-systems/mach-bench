@@ -508,6 +508,26 @@ static double k_call_direct(void) {
     return (double)acc;
 }
 
+// a qsort-style comparator through a function pointer, the C side of cb_crossed and cb_platform, which differ only
+// in how mach reaches its comparator
+typedef int (*compare_fn)(const void *, const void *);
+static int cmp_i32(const void *a, const void *b) {
+    int32_t x = *(const int32_t *)a, y = *(const int32_t *)b;
+    return (x > y) - (x < y);
+}
+// read through a volatile so the compiler cannot clone consume for a known comparator and inline it, as gcc's
+// ipa-cp does at -O2, which would leave no call to measure
+static compare_fn volatile cmp_ref = cmp_i32;
+__attribute__((noinline)) static int64_t consume(compare_fn cmp, const int32_t *a, int64_t n) {
+    int64_t acc = 0;
+    for (int64_t i = 0; i + 1 < n; i++) {
+        acc += (int64_t)cmp(&a[i], &a[i + 1]) * (i & 7);
+    }
+    return acc;
+}
+static double k_cb_crossed(void) { return (double)consume(cmp_ref, i32_a, N_SMALL); }
+static double k_cb_platform(void) { return (double)consume(cmp_ref, i32_a, N_SMALL); }
+
 typedef struct {
     int64_t a, b, c, d, e;
 } box;
@@ -750,6 +770,8 @@ const kernel kernels[] = {
     {"op_dispatch", k_op_dispatch, 10, 0.0, "general codegen", "like"},
     {"parse_ints", k_parse_ints, 10, 0.0, "general codegen", "like"},
     {"tree_sum", k_tree_sum, 20, 0.0, "general codegen", "like"},
+    {"cb_crossed", k_cb_crossed, 20, 0.0, "general codegen", "like"},
+    {"cb_platform", k_cb_platform, 20, 0.0, "general codegen", "like"},
 
     {"result_chain", k_result_chain, 100, 0.0, "idioms", "idiom"},
     {"result_wide", k_result_wide, 50, 0.0, "idioms", "idiom"},
