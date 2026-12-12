@@ -13,6 +13,9 @@ env = "GO"
 probe = ["go"]
 version = ["{compiler}", "version"]
 
+# the workloads allocate through the runtime's allocator and collector at the
+# default GOGC, the only allocator go has. nothing is instrumented: no -race,
+# no -cover.
 # the standard release build: go build has no optimisation levels. the
 # workloads keep go's bounds checks, which is how go ships. -B turns them off
 # for the codegen package alone, the one unchecked spelling go has, so the

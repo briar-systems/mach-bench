@@ -12,8 +12,10 @@ pub const Kernel = struct {
     tier: []const u8,
 };
 
-// the general-purpose allocator main is handed, set before any kernel runs
-pub var gpa: std.mem.Allocator = undefined;
+// std's general-purpose allocator for multithreaded release builds. main's
+// init.gpa in ReleaseSafe is the leak-checking SafeAllocator, which a release
+// program replaces
+pub const gpa: std.mem.Allocator = std.heap.smp_allocator;
 
 // xorshift64*, the shared generator every language implements alike
 pub fn rand(state: *u64) u64 {
