@@ -1,3 +1,4 @@
+use A:        std.allocator;
 use io_error: std.io.error;
 use std.print;
 use std.runtime;
@@ -10,6 +11,7 @@ use std.types.string.str;
 use bench.data;
 use h: bench.harness;
 use bench.kernels;
+use bench.work.common;
 
 # optional first positional argument: timed repetitions per kernel
 fun reps_from_args(argc: i64, argv: **u8) i64 {
@@ -27,6 +29,12 @@ fun reps_from_args(argc: i64, argv: **u8) i64 {
 fun main(argc: i64, argv: **u8) i64 {
     val reps: i64 = reps_from_args(argc, argv);
 
+    # every workload allocates from one heap, made before anything is timed
+    val ready: err[A.Error] = common.init();
+    if (sel ready.err) {
+        print.eprintln("mach-bench: the workload heap could not be made");
+        ret 1;
+    }
     data.init();
 
     var i: i64 = 0;

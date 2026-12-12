@@ -12,13 +12,20 @@ version = ["{compiler}", "--version"]
 
 # kernels and harness stay separate translation units, and no LTO, so the
 # timing loop cannot inline through a kernel or hoist it out of the loop.
-# every function starts on a 64-byte boundary, as every kernel function does on
-# the mach side, so where a kernel lands does not depend on the code ahead of it
+# every codegen function starts on a 64-byte boundary, as every codegen kernel
+# does on the mach side, so where a kernel lands does not depend on the code
+# ahead of it. the workloads under work/ are ordinary programs at the plain
+# release flags. -fno-math-errno lets sqrt be the instruction on every host
+# without linking libm, which is how clang already builds on darwin and windows
 [build]
 run = [
     ["{compiler}", "-std=c11", "-Wall", "-Wextra", "-falign-functions=64", "{level.args}", "{variant.flags}", "-c", "{src}/kernels.c", "-o", "{work}/kernels.o"],
     ["{compiler}", "-std=c11", "-Wall", "-Wextra", "-falign-functions=64", "{level.args}", "{variant.flags}", "-c", "{src}/bench.c", "-o", "{work}/bench.o"],
-    ["{compiler}", "{work}/kernels.o", "{work}/bench.o", "-o", "{work}/bench{exe}"],
+    ["{compiler}", "-std=c11", "-Wall", "-Wextra", "-fno-math-errno", "{level.args}", "{variant.flags}",
+        "{src}/work/json_parse.c", "{src}/work/regex_match.c", "{src}/work/word_freq.c", "{src}/work/text_format.c",
+        "{src}/work/lz_compress.c", "{src}/work/hash_map.c", "{src}/work/sort_records.c", "{src}/work/binary_trees.c",
+        "{src}/work/bytecode_vm.c", "{src}/work/nbody.c", "{src}/work/ray_trace.c", "{src}/work/matrix_lu.c",
+        "{work}/kernels.o", "{work}/bench.o", "-o", "{work}/bench{exe}"],
 ]
 exe = "{work}/bench{exe}"
 

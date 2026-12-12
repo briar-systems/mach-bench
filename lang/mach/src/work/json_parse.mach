@@ -1,0 +1,507 @@
+# json_parse: a JSON document of about 256 KB parsed into a tree of values,
+# walked for a summary, and freed. strings are unescaped into their own
+# allocations, arrays and objects are std vectors. lang/c/work/json_parse.c is
+# the C program
+
+use A: std.allocator;
+use std.collections.vector;
+use std.collections.vector.Vector;
+use std.text.utf8;
+use std.types.bool.bool;
+use std.types.bool.false;
+use std.types.bool.true;
+use std.types.result.res;
+use std.types.size.usize;
+use std.types.string.str;
+
+use c: bench.work.common;
+
+val JSON_CAP:  usize = 307200;
+val JSON_FILL: usize = 262144;
+
+var text:     [JSON_CAP]u8;
+var text_len: usize = 0;
+
+# decoded bytes the parse allocated
+# ---
+# data: the bytes
+# len:  how many hold the string
+# cap:  how many were allocated
+rec Text {
+    data: *u8;
+    len:  usize;
+    cap:  usize;
+}
+
+# an object's member
+# ---
+# key:   the decoded key
+# value: its value
+rec Member {
+    key:   Text;
+    value: Value;
+}
+
+# a JSON value
+# ---
+# null:    null
+# boolean: true or false
+# number:  an integer
+# string:  a decoded string
+# array:   the elements
+# object:  the members, in document order
+tag Value: u8 {
+    null;
+    boolean: bool;
+    number:  i64;
+    string:  Text;
+    array:   Vector[Value];
+    object:  Vector[Member];
+}
+
+# why a parse stopped
+# ---
+# malformed: the text is not JSON
+# alloc:     the allocator refused
+tag JsonError: u8 {
+    malformed;
+    alloc: A.Error;
+}
+
+fun put(s: str) {
+    var i: usize = 0;
+    for (s[i] != 0) {
+        text[text_len] = s[i];
+        text_len       = text_len + 1;
+        i              = i + 1;
+    }
+}
+
+fun put_byte(b: u8) {
+    text[text_len] = b;
+    text_len       = text_len + 1;
+}
+
+fun put_int(v: i64) {
+    var tmp: [24]u8;
+    var n:   usize = 0;
+    var u:   u64   = v:~u64;
+    if (v < 0) {
+        put_byte('-');
+        u = 0 - u;
+    }
+    for {
+        tmp[n] = ('0' + u % 10)::u8;
+        n      = n + 1;
+        u      = u / 10;
+        if (u == 0) { brk; }
+    }
+    for (n > 0) {
+        n = n - 1;
+        put_byte(tmp[n]);
+    }
+}
+
+fun put_hex(v: u64, digits: u64) {
+    val hex: str = "0123456789abcdef";
+    var i:   u64 = digits;
+    for (i > 0) {
+        i = i - 1;
+        put_byte(hex[(v >> (4 * i)) & 15]);
+    }
+}
+
+# a string of letters and spaces with an escape now and then: quotes,
+# backslashes, control characters, and \u escapes that decode to two or three
+# bytes of UTF-8
+fun put_string(r: *c.Rng) {
+    put_byte('"');
+    val len: u64 = 3 + c.rand(r) % 14;
+    var i:   u64 = 0;
+    for (i < len) {
+        val k: u64 = c.rand(r) % 48;
+        if (k < 26)  { put_byte(('a' + k)::u8); }
+        or (k < 32)  { put_byte(' '); }
+        or (k == 32) { put("\\\""); }
+        or (k == 33) { put("\\\\"); }
+        or (k == 34) { put("\\n"); }
+        or (k == 35) { put("\\t"); }
+        or (k == 36) {
+            put("\\u");
+            put_hex(0xC0 + c.rand(r) % 64, 4);
+        }
+        or (k == 37) {
+            put("\\u");
+            put_hex(0x2000 + c.rand(r) % 4096, 4);
+        }
+        or { put_byte(('A' + (k - 38))::u8); }
+        i = i + 1;
+    }
+    put_byte('"');
+}
+
+# build the document
+pub fun init() {
+    var r: c.Rng = c.Rng{state: 0x4A534F4E5041};
+    text_len = 0;
+    put("[\n");
+    var id: i64 = 0;
+    for (text_len < JSON_FILL) {
+        if (id > 0) { put(",\n"); }
+        put("  {\"id\": ");
+        put_int(id);
+        put(", \"name\": ");
+        put_string(?r);
+        put(", \"active\": ");
+        if ((c.rand(?r) & 1) != 0) { put("true"); }
+        or                         { put("false"); }
+        put(", \"score\": ");
+        put_int((c.rand(?r) % 1000001)::i64 - 500000);
+        put(", \"tags\": [");
+        val tags: u64 = c.rand(?r) % 5;
+        var i:    u64 = 0;
+        for (i < tags) {
+            if (i > 0) { put(", "); }
+            put_string(?r);
+            i = i + 1;
+        }
+        put("], \"pos\": {\"x\": ");
+        put_int((c.rand(?r) % 2001)::i64 - 1000);
+        put(", \"y\": ");
+        put_int((c.rand(?r) % 2001)::i64 - 1000);
+        put(", \"z\": ");
+        put_int((c.rand(?r) % 2001)::i64 - 1000);
+        put("}, \"parent\": ");
+        if (c.rand(?r) % 3 == 0) { put("null"); }
+        or                       { put_int((c.rand(?r) % (id + 1)::u64)::i64); }
+        put(", \"history\": [");
+        val history: u64 = c.rand(?r) % 9;
+        i = 0;
+        for (i < history) {
+            if (i > 0) { put(","); }
+            put_int((c.rand(?r) % 100000)::i64);
+            i = i + 1;
+        }
+        put("]}");
+        id = id + 1;
+    }
+    put("\n]\n");
+}
+
+# a cursor over the text
+# ---
+# data: the text
+# at:   the next byte
+# end:  one past the last byte
+rec Parser {
+    data: *u8;
+    at:   usize;
+    end:  usize;
+}
+
+fun release_text(t: Text) {
+    A.deallocate[u8](?c.alloc, t.data, t.cap);
+}
+
+fun release(v: *Value) {
+    if (sel v.string) {
+        release_text(v.string);
+    }
+    or (sel v.array) {
+        var i: usize = 0;
+        for (i < v.array.len) {
+            release(?v.array.data[i]);
+            i = i + 1;
+        }
+        vector.dnit[Value](?v.array);
+    }
+    or (sel v.object) {
+        var i: usize = 0;
+        for (i < v.object.len) {
+            release_text(v.object.data[i].key);
+            release(?v.object.data[i].value);
+            i = i + 1;
+        }
+        vector.dnit[Member](?v.object);
+    }
+}
+
+fun malformed[T]() res[T, JsonError] {
+    ret res[T, JsonError].err{JsonError.malformed{}};
+}
+
+fun skip_ws(ps: *Parser) {
+    for (ps.at < ps.end) {
+        val ch: u8 = ps.data[ps.at];
+        if (ch != ' ' && ch != '\n' && ch != '\r' && ch != '\t') { brk; }
+        ps.at = ps.at + 1;
+    }
+}
+
+fun hex_digit(ch: u8) i32 {
+    if (ch >= '0' && ch <= '9') { ret (ch - '0')::i32; }
+    if (ch >= 'a' && ch <= 'f') { ret (ch - 'a' + 10)::i32; }
+    if (ch >= 'A' && ch <= 'F') { ret (ch - 'A' + 10)::i32; }
+    ret -1;
+}
+
+# a string's escapes never decode longer than they are written, so the raw
+# span bounds the allocation
+fun parse_string(ps: *Parser) res[Text, JsonError] {
+    ps.at = ps.at + 1;
+    val start: usize = ps.at;
+    for (ps.at < ps.end && ps.data[ps.at] != '"') {
+        if (ps.data[ps.at] == '\\') { ps.at = ps.at + 1; }
+        ps.at = ps.at + 1;
+    }
+    if (ps.at >= ps.end) { ret malformed[Text](); }
+    var raw: usize = ps.at - start;
+    if (raw == 0) { raw = 1; }
+    val got: res[*u8, A.Error] = A.allocate[u8](?c.alloc, raw);
+    if (sel got.err) { ret res[Text, JsonError].err{JsonError.alloc{got.err}}; }
+    val out: Text  = Text{data: got.ok, len: 0, cap: raw};
+    var n:   usize = 0;
+    var q:   usize = start;
+    for (q < ps.at) {
+        val ch: u8 = ps.data[q];
+        if (ch != '\\') {
+            out.data[n] = ch;
+            n           = n + 1;
+            q           = q + 1;
+            cnt;
+        }
+        q = q + 1;
+        val e: u8 = ps.data[q];
+        if (e == '"')  { out.data[n] = '"'; }
+        or (e == '\\') { out.data[n] = '\\'; }
+        or (e == '/')  { out.data[n] = '/'; }
+        or (e == 'b')  { out.data[n] = 8; }
+        or (e == 'f')  { out.data[n] = 12; }
+        or (e == 'n')  { out.data[n] = '\n'; }
+        or (e == 'r')  { out.data[n] = '\r'; }
+        or (e == 't')  { out.data[n] = '\t'; }
+        or (e == 'u') {
+            if (ps.at - q < 5) {
+                release_text(out);
+                ret malformed[Text]();
+            }
+            var cp: u32   = 0;
+            var k:  usize = 1;
+            for (k <= 4) {
+                val d: i32 = hex_digit(ps.data[q + k]);
+                if (d < 0) {
+                    release_text(out);
+                    ret malformed[Text]();
+                }
+                cp = cp * 16 + d::u32;
+                k  = k + 1;
+            }
+            q = q + 4;
+            n = n + utf8.encode(cp, ?out.data[n], raw - n) - 1;
+        }
+        or {
+            release_text(out);
+            ret malformed[Text]();
+        }
+        n = n + 1;
+        q = q + 1;
+    }
+    ps.at = ps.at + 1;
+    ret res[Text, JsonError].ok{Text{data: out.data, len: n, cap: raw}};
+}
+
+fun parse_number(ps: *Parser) res[Value, JsonError] {
+    var neg: bool = false;
+    if (ps.data[ps.at] == '-') {
+        neg   = true;
+        ps.at = ps.at + 1;
+    }
+    if (ps.at >= ps.end || ps.data[ps.at] < '0' || ps.data[ps.at] > '9') { ret malformed[Value](); }
+    var v: i64 = 0;
+    for (ps.at < ps.end && ps.data[ps.at] >= '0' && ps.data[ps.at] <= '9') {
+        v     = v * 10 + (ps.data[ps.at] - '0')::i64;
+        ps.at = ps.at + 1;
+    }
+    if (neg) { v = -v; }
+    ret res[Value, JsonError].ok{Value.number{v}};
+}
+
+fun literal(ps: *Parser, word: str, v: Value) res[Value, JsonError] {
+    var i: usize = 0;
+    for (word[i] != 0) {
+        if (ps.at + i >= ps.end || ps.data[ps.at + i] != word[i]) { ret malformed[Value](); }
+        i = i + 1;
+    }
+    ps.at = ps.at + i;
+    ret res[Value, JsonError].ok{v};
+}
+
+fun parse_array(ps: *Parser) res[Value, JsonError] {
+    ps.at = ps.at + 1;
+    var out: Value = Value.array{vector.init[Value](?c.alloc)};
+    skip_ws(ps);
+    if (ps.at < ps.end && ps.data[ps.at] == ']') {
+        ps.at = ps.at + 1;
+        ret res[Value, JsonError].ok{out};
+    }
+    for {
+        val item: res[Value, JsonError] = parse_value(ps);
+        if (sel item.err) {
+            release(?out);
+            ret item;
+        }
+        var v: Value = item.ok;
+        if (sel out.array) {
+            val pushed: res[usize, A.Error] = vector.push[Value](?out.array, v);
+            if (sel pushed.err) {
+                release(?v);
+                release(?out);
+                ret res[Value, JsonError].err{JsonError.alloc{pushed.err}};
+            }
+        }
+        skip_ws(ps);
+        if (ps.at < ps.end && ps.data[ps.at] == ',') {
+            ps.at = ps.at + 1;
+            cnt;
+        }
+        if (ps.at < ps.end && ps.data[ps.at] == ']') {
+            ps.at = ps.at + 1;
+            ret res[Value, JsonError].ok{out};
+        }
+        release(?out);
+        ret malformed[Value]();
+    }
+}
+
+fun parse_object(ps: *Parser) res[Value, JsonError] {
+    ps.at = ps.at + 1;
+    var out: Value = Value.object{vector.init[Member](?c.alloc)};
+    skip_ws(ps);
+    if (ps.at < ps.end && ps.data[ps.at] == '}') {
+        ps.at = ps.at + 1;
+        ret res[Value, JsonError].ok{out};
+    }
+    for {
+        if (ps.at >= ps.end || ps.data[ps.at] != '"') {
+            release(?out);
+            ret malformed[Value]();
+        }
+        val key: res[Text, JsonError] = parse_string(ps);
+        if (sel key.err) {
+            release(?out);
+            ret res[Value, JsonError].err{key.err};
+        }
+        skip_ws(ps);
+        if (ps.at >= ps.end || ps.data[ps.at] != ':') {
+            release_text(key.ok);
+            release(?out);
+            ret malformed[Value]();
+        }
+        ps.at = ps.at + 1;
+        val item: res[Value, JsonError] = parse_value(ps);
+        if (sel item.err) {
+            release_text(key.ok);
+            release(?out);
+            ret item;
+        }
+        var m: Member = Member{key: key.ok, value: item.ok};
+        if (sel out.object) {
+            val pushed: res[usize, A.Error] = vector.push[Member](?out.object, m);
+            if (sel pushed.err) {
+                release_text(m.key);
+                release(?m.value);
+                release(?out);
+                ret res[Value, JsonError].err{JsonError.alloc{pushed.err}};
+            }
+        }
+        skip_ws(ps);
+        if (ps.at < ps.end && ps.data[ps.at] == ',') {
+            ps.at = ps.at + 1;
+            skip_ws(ps);
+            cnt;
+        }
+        if (ps.at < ps.end && ps.data[ps.at] == '}') {
+            ps.at = ps.at + 1;
+            ret res[Value, JsonError].ok{out};
+        }
+        release(?out);
+        ret malformed[Value]();
+    }
+}
+
+fun parse_value(ps: *Parser) res[Value, JsonError] {
+    skip_ws(ps);
+    if (ps.at >= ps.end) { ret malformed[Value](); }
+    val ch: u8 = ps.data[ps.at];
+    if (ch == '{') { ret parse_object(ps); }
+    if (ch == '[') { ret parse_array(ps); }
+    if (ch == '"') {
+        val s: res[Text, JsonError] = parse_string(ps);
+        if (sel s.err) { ret res[Value, JsonError].err{s.err}; }
+        ret res[Value, JsonError].ok{Value.string{s.ok}};
+    }
+    if (ch == 't')                             { ret literal(ps, "true", Value.boolean{true}); }
+    if (ch == 'f')                             { ret literal(ps, "false", Value.boolean{false}); }
+    if (ch == 'n')                             { ret literal(ps, "null", Value.null{}); }
+    if (ch == '-' || (ch >= '0' && ch <= '9')) { ret parse_number(ps); }
+    ret malformed[Value]();
+}
+
+# what the walk counts
+rec Summary {
+    nodes:     i64;
+    numbers:   i64;
+    strings:   i64;
+    str_bytes: i64;
+    key_bytes: i64;
+    trues:     i64;
+    depth:     i64;
+    hash:      u64;
+}
+
+fun walk(v: *Value, depth: i64, st: *Summary) {
+    st.nodes = st.nodes + 1;
+    if (depth > st.depth) { st.depth = depth; }
+    if (sel v.boolean) {
+        if (v.boolean) { st.trues = st.trues + 1; }
+    }
+    or (sel v.number) {
+        st.numbers = st.numbers + v.number;
+    }
+    or (sel v.string) {
+        st.strings   = st.strings + 1;
+        st.str_bytes = st.str_bytes + v.string.len::i64;
+        st.hash      = c.fnv1a(st.hash, v.string.data, v.string.len);
+    }
+    or (sel v.array) {
+        var i: usize = 0;
+        for (i < v.array.len) {
+            walk(?v.array.data[i], depth + 1, st);
+            i = i + 1;
+        }
+    }
+    or (sel v.object) {
+        var i: usize = 0;
+        for (i < v.object.len) {
+            val m: *Member = ?v.object.data[i];
+            st.key_bytes = st.key_bytes + m.key.len::i64;
+            st.hash      = c.fnv1a(st.hash, m.key.data, m.key.len);
+            walk(?m.value, depth + 1, st);
+            i = i + 1;
+        }
+    }
+}
+
+# parse the document, summarise it, and free it
+pub fun run() f64 {
+    var ps:   Parser                = Parser{data: ?text[0], at: 0, end: text_len};
+    val root: res[Value, JsonError] = parse_value(?ps);
+    if (sel root.err) { ret -1.0; }
+    var tree: Value   = root.ok;
+    var st:   Summary = Summary{hash: c.FNV_BASIS};
+    walk(?tree, 0, ?st);
+    release(?tree);
+    val total: i64 = st.nodes + st.strings * 3 + st.str_bytes * 5 + st.key_bytes * 7 + st.trues * 11 + st.depth * 13
+        + st.numbers + (st.hash % 1000003)::i64;
+    ret total::f64;
+}

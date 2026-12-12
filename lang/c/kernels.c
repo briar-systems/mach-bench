@@ -1,7 +1,7 @@
-// the benchmark kernels, in their own translation unit so the timing loop in
-// bench.c cannot inline through them or hoist them out. compiled without LTO
-// for the same reason -- this mirrors the Mach side, where kernels live in a
-// separate module from the harness.
+// the codegen kernels and the registry, in their own translation unit so the
+// timing loop in bench.c cannot inline through them or hoist them out. compiled
+// without LTO for the same reason -- this mirrors the Mach side, where kernels
+// live in a separate module from the harness. the workloads are under work/.
 
 #include "bench.h"
 
@@ -14,14 +14,9 @@ int32_t i32_a[N_SMALL];
 int32_t i32_b[N_SMALL];
 int64_t i64_out[N_SMALL];
 uint8_t u8_a[N_BYTES];
-float st_a[N_STREAM];
-float st_b[N_STREAM];
-float st_out[N_STREAM];
 float mat_a[MAT_N * MAT_N];
 float mat_b[MAT_N * MAT_N];
 float mat_out[MAT_N * MAT_N];
-particle parts[N_PART];
-int32_t chase[N_SMALL];
 int32_t sortbuf[N_SORT];
 int32_t sorted_a[N_SMALL];
 uint8_t needle[NEEDLE_LEN];
@@ -32,7 +27,6 @@ uint8_t u8_out[N_BYTES];
 body bodies[N_PART];
 node nodes[N_TREE];
 int32_t tree_root;
-item items[N_ITEM];
 uint8_t text[N_TEXT];
 
 uint64_t bench_rand(uint64_t *state) {
@@ -59,40 +53,21 @@ void bench_data_init(void) {
     for (int i = 0; i < N_BYTES; i++) {
         u8_a[i] = (uint8_t)(bench_rand(&s) & 0xFF);
     }
-    for (int i = 0; i < N_STREAM; i++) {
-        st_a[i] = (float)(bench_rand(&s) & 0xFF) * (1.0f / 256.0f);
-        st_b[i] = (float)(bench_rand(&s) & 0xFF) * (1.0f / 256.0f);
-    }
     for (int i = 0; i < MAT_N * MAT_N; i++) {
         mat_a[i] = (float)(bench_rand(&s) & 0xFF) * (1.0f / 256.0f);
         mat_b[i] = (float)(bench_rand(&s) & 0xFF) * (1.0f / 256.0f);
     }
     for (int i = 0; i < N_PART; i++) {
-        parts[i].x = (float)(bench_rand(&s) & 0xFF) * (1.0f / 256.0f);
-        parts[i].y = (float)(bench_rand(&s) & 0xFF) * (1.0f / 256.0f);
-        parts[i].z = (float)(bench_rand(&s) & 0xFF) * (1.0f / 256.0f);
-        parts[i].vx = (float)(bench_rand(&s) & 0xFF) * (1.0f / 256.0f);
-        parts[i].vy = (float)(bench_rand(&s) & 0xFF) * (1.0f / 256.0f);
-        parts[i].vz = (float)(bench_rand(&s) & 0xFF) * (1.0f / 256.0f);
+        bodies[i].x = (float)(bench_rand(&s) & 0xFF) * (1.0f / 256.0f);
+        bodies[i].y = (float)(bench_rand(&s) & 0xFF) * (1.0f / 256.0f);
+        bodies[i].z = (float)(bench_rand(&s) & 0xFF) * (1.0f / 256.0f);
+        bodies[i].vx = (float)(bench_rand(&s) & 0xFF) * (1.0f / 256.0f);
+        bodies[i].vy = (float)(bench_rand(&s) & 0xFF) * (1.0f / 256.0f);
+        bodies[i].vz = (float)(bench_rand(&s) & 0xFF) * (1.0f / 256.0f);
     }
 
     // sorted_a is strictly ascending, so binary search needs no sort at init
     for (int i = 0; i < N_SMALL; i++) sorted_a[i] = 2 * i;
-
-    // build a single Hamiltonian cycle over [0, N_SMALL): Fisher-Yates a
-    // permutation, then link each element to its successor. chase[] is walked
-    // one dependent load at a time, so no prefetcher can run ahead of it.
-    // i64_out doubles as the permutation scratch -- it is output-only elsewhere.
-    for (int i = 0; i < N_SMALL; i++) i64_out[i] = i;
-    for (int i = N_SMALL - 1; i > 0; i--) {
-        int j = (int)(bench_rand(&s) % (uint64_t)(i + 1));
-        int64_t t = i64_out[i];
-        i64_out[i] = i64_out[j];
-        i64_out[j] = t;
-    }
-    for (int i = 0; i < N_SMALL; i++) {
-        chase[(int)i64_out[i]] = (int32_t)i64_out[(i + 1) % N_SMALL];
-    }
 
     for (int i = 0; i < NEEDLE_LEN; i++) needle[i] = u8_a[NEEDLE_AT + i];
 
@@ -101,18 +76,6 @@ void bench_data_init(void) {
     for (int i = 0; i < N_LIMB; i++) {
         limb_a[i] = bench_rand(&s);
         limb_b[i] = bench_rand(&s);
-    }
-
-    for (int i = 0; i < N_PART; i++) {
-        bodies[i].x = parts[i].x;
-        bodies[i].y = parts[i].y;
-        bodies[i].z = parts[i].z;
-        bodies[i].vx = parts[i].vx;
-        bodies[i].vy = parts[i].vy;
-        bodies[i].vz = parts[i].vz;
-        bodies[i].nx = 0.0f;
-        bodies[i].ny = 0.0f;
-        bodies[i].nz = 0.0f;
     }
 
     // a complete binary tree over logical positions, each stored at a shuffled
@@ -135,26 +98,6 @@ void bench_data_init(void) {
     }
     tree_root = (int32_t)i64_out[0];
 
-    // three draws per item whatever its case, so the two sides stay in step
-    for (int i = 0; i < N_ITEM; i++) {
-        uint64_t kind = bench_rand(&s) & 3;
-        uint64_t a = bench_rand(&s) & 0xFF;
-        uint64_t b = bench_rand(&s) & 0xFF;
-        if (kind == 1) {
-            items[i].kind = ITEM_SMALL;
-            items[i].u.small = (int32_t)a;
-        } else if (kind == 2) {
-            items[i].kind = ITEM_PAIR;
-            items[i].u.pair.a = (int32_t)a;
-            items[i].u.pair.b = (int32_t)b;
-        } else if (kind == 3) {
-            items[i].kind = ITEM_WIDE;
-            items[i].u.wide = (int64_t)(a * 65536 + b);
-        } else {
-            items[i].kind = ITEM_NONE;
-        }
-    }
-
     // decimal integers of one to six digits, each followed by a space, then
     // spaces to the end
     int pos = 0;
@@ -171,6 +114,11 @@ void bench_data_init(void) {
         text[pos] = 32;
         pos++;
     }
+
+    // each workload draws from its own seed, so none moves when another changes
+#define INIT_WORKLOAD(name) w_##name##_init();
+    WORKLOADS(INIT_WORKLOAD)
+#undef INIT_WORKLOAD
 }
 
 // contiguous f32 multiply-add into a distinct output -- the textbook
@@ -191,15 +139,6 @@ static double k_f64_dot(void) {
         acc += f64_a[i] * f64_b[i];
     }
     return acc;
-}
-
-// f32 sum of squares -- reduction with a single multiply per element
-static double k_f32_norm(void) {
-    float acc = 0.0f;
-    for (int i = 0; i < N_SMALL; i++) {
-        acc += f32_a[i] * f32_a[i];
-    }
-    return (double)acc;
 }
 
 // integer multiply-accumulate; inputs stay in [0,255] so the i64 total is
@@ -266,16 +205,6 @@ static double k_f32_matmul(void) {
     return (double)mat_out[0] + (double)mat_out[MAT_N * MAT_N - 1];
 }
 
-// STREAM triad over a 24 MB working set -- bandwidth bound, so both sides
-// should converge regardless of how well the loop vectorises
-static double k_stream_triad(void) {
-    const float scalar = 3.0f;
-    for (int i = 0; i < N_STREAM; i++) {
-        st_out[i] = st_a[i] + scalar * st_b[i];
-    }
-    return (double)st_out[0] + (double)st_out[N_STREAM / 2] + (double)st_out[N_STREAM - 1];
-}
-
 // three-point stencil: the same loop as saxpy with the index offset by one
 // either way, which is what a vectoriser has to see through
 static double k_f32_stencil(void) {
@@ -306,14 +235,6 @@ static double k_u8_sum(void) {
 static double k_bulk_copy(void) {
     for (int i = 0; i < N_BYTES; i++) {
         u8_out[i] = u8_a[i];
-    }
-    return (double)u8_out[0] + (double)u8_out[N_BYTES / 2] + (double)u8_out[N_BYTES - 1];
-}
-
-// a byte fill written as a loop
-static double k_bulk_fill(void) {
-    for (int i = 0; i < N_BYTES; i++) {
-        u8_out[i] = 0x5A;
     }
     return (double)u8_out[0] + (double)u8_out[N_BYTES / 2] + (double)u8_out[N_BYTES - 1];
 }
@@ -365,8 +286,6 @@ static double k_hash_mix(void) {
     return (double)(h % 1000000007ULL);
 }
 
-// --- general codegen ---
-
 typedef int32_t (*step_fn)(int32_t);
 static int32_t step_add(int32_t v) { return v + 1; }
 static int32_t step_mul(int32_t v) { return v * 2; }
@@ -379,51 +298,6 @@ static double k_call_indirect(void) {
     int64_t acc = 0;
     for (int i = 0; i < N_SMALL; i++) {
         acc += steps[i32_a[i] & 1](i32_a[i] & 0xFF);
-    }
-    return (double)acc;
-}
-
-// array-of-structures traversal: six f32 fields at a 24-byte stride. the f64
-// accumulator keeps the result exact, so this stays a bit-exact comparison
-static double k_rec_particle(void) {
-    const float dt = 0.00390625f;
-    double acc = 0.0;
-    for (int i = 0; i < N_PART; i++) {
-        acc += (double)(parts[i].x + parts[i].vx * dt)
-             + (double)(parts[i].y + parts[i].vy * dt)
-             + (double)(parts[i].z + parts[i].vz * dt);
-    }
-    return acc;
-}
-
-// pointer chasing over a random Hamiltonian cycle. every load depends on the
-// previous one, so this is memory latency with prefetching defeated
-static double k_list_walk(void) {
-    int32_t p = 0;
-    int64_t acc = 0;
-    for (int i = 0; i < N_SMALL; i++) {
-        p = chase[p];
-        acc += p;
-    }
-    return (double)acc;
-}
-
-// branchy dispatch over an unpredictable opcode stream. Mach has no switch, so
-// both sides use an if/else chain and the comparison stays like-for-like
-static double k_branch_dispatch(void) {
-    int64_t acc = 0;
-    int64_t reg = 1;
-    for (int i = 0; i < N_BYTES; i++) {
-        int op = u8_a[i] & 3;
-        if (op == 0) {
-            reg += 3;
-        } else if (op == 1) {
-            reg ^= 0x5A;
-        } else if (op == 2) {
-            reg = (reg >> 1) + 1;
-        } else {
-            acc += reg & 0xFF;
-        }
     }
     return (double)acc;
 }
@@ -447,17 +321,6 @@ static double k_sort_blocks(void) {
     int64_t acc = 0;
     for (int i = 0; i < N_SORT; i++) acc += (int64_t)(i + 1) * sortbuf[i];
     return (double)acc;
-}
-
-static int64_t fib(int64_t n) {
-    if (n < 2) return n;
-    return fib(n - 1) + fib(n - 2);
-}
-
-// naive recursion: call overhead, stack traffic, and whatever the optimiser
-// does with a self-recursive tree
-static double k_recurse_fib(void) {
-    return (double)fib(FIB_N);
 }
 
 // naive substring search -- nested loop with an early exit
@@ -653,78 +516,6 @@ static double k_tree_sum(void) {
     return (double)tree_walk(tree_root);
 }
 
-// --- idioms ---
-
-// C-idiomatic error handling: an int status plus an out-parameter, checked
-// every iteration on a path that never fails. the Mach side uses res[i64,
-// StepError], so this measures each language's ordinary error-propagation idiom
-static int step_checked(int32_t v, int64_t *out) {
-    if (v < 0) return 1;
-    *out = (int64_t)v * 3 + 1;
-    return 0;
-}
-
-static double k_result_chain(void) {
-    int64_t acc = 0;
-    for (int i = 0; i < N_SMALL; i++) {
-        int64_t v;
-        if (step_checked(i32_a[i], &v) != 0) return -1.0;
-        acc += v;
-    }
-    return (double)acc;
-}
-
-typedef struct {
-    int64_t code, at, arg;
-} fault;
-
-__attribute__((noinline)) static int step_wide(int32_t v, int64_t at, int64_t *out, fault *err) {
-    if (v < 0) {
-        err->code = 1;
-        err->at = at;
-        err->arg = (int64_t)v;
-        return 1;
-    }
-    *out = (int64_t)v * 3 + at;
-    return 0;
-}
-
-// the same error path with a three-word error record and a callee neither
-// side may inline. the Mach side returns res[i64, Fault], so this measures
-// what each language's convention costs when the call is a real one
-static double k_result_wide(void) {
-    int64_t acc = 0;
-    for (int i = 0; i < N_SMALL; i++) {
-        int64_t v;
-        fault f;
-        if (step_wide(i32_a[i], (int64_t)i, &v, &f) != 0) return (double)(0 - f.code);
-        acc += v;
-    }
-    return (double)acc;
-}
-
-// a tagged union read with a switch. the Mach side reads a `tag` with `sel`
-static double k_tag_dispatch(void) {
-    int64_t acc = 0;
-    for (int i = 0; i < N_ITEM; i++) {
-        switch (items[i].kind) {
-        case ITEM_SMALL:
-            acc = acc + (int64_t)items[i].u.small;
-            break;
-        case ITEM_PAIR:
-            acc = acc + (int64_t)items[i].u.pair.a * (int64_t)items[i].u.pair.b;
-            break;
-        case ITEM_WIDE:
-            acc = acc + (items[i].u.wide >> 4);
-            break;
-        default:
-            acc = acc + 1;
-            break;
-        }
-    }
-    return (double)acc;
-}
-
 // four floats as one value, loadable at any element. this is the GCC vector
 // extension; the Mach side writes f32x4 over array windows
 typedef float v4f __attribute__((vector_size(16), aligned(4), may_alias));
@@ -744,29 +535,23 @@ static double k_vec_saxpy(void) {
 const kernel kernels[] = {
     {"f32_saxpy", k_f32_saxpy, 100, 0.0, "array loops", "codegen"},
     {"f64_dot", k_f64_dot, 100, 0.0, "array loops", "codegen"},
-    {"f32_norm", k_f32_norm, 100, 1e-3, "array loops", "codegen"},
     {"i32_madd", k_i32_madd, 100, 0.0, "array loops", "codegen"},
     {"u8_count", k_u8_count, 50, 0.0, "array loops", "codegen"},
     {"u64_fnv1a", k_u64_fnv1a, 10, 0.0, "array loops", "codegen"},
     {"i32_filter_sum", k_i32_filter_sum, 100, 0.0, "array loops", "codegen"},
     {"i64_prefix_sum", k_i64_prefix_sum, 100, 0.0, "array loops", "codegen"},
     {"f32_matmul", k_f32_matmul, 10, 1e-4, "array loops", "codegen"},
-    {"stream_triad", k_stream_triad, 5, 0.0, "array loops", "codegen"},
     {"f32_stencil", k_f32_stencil, 100, 0.0, "array loops", "codegen"},
     {"u8_to_f32", k_u8_to_f32, 100, 0.0, "array loops", "codegen"},
     {"u8_sum", k_u8_sum, 50, 0.0, "array loops", "codegen"},
     {"bulk_copy", k_bulk_copy, 100, 0.0, "array loops", "codegen"},
-    {"bulk_fill", k_bulk_fill, 100, 0.0, "array loops", "codegen"},
     {"copy_short", k_copy_short, 50, 0.0, "array loops", "codegen"},
     {"limb_add", k_limb_add, 100, 0.0, "array loops", "codegen"},
     {"hash_mix", k_hash_mix, 50, 0.0, "array loops", "codegen"},
+    {"vec_saxpy", k_vec_saxpy, 100, 0.0, "array loops", "codegen"},
 
     {"call_indirect", k_call_indirect, 50, 0.0, "general codegen", "codegen"},
-    {"rec_particle", k_rec_particle, 50, 0.0, "general codegen", "codegen"},
-    {"list_walk", k_list_walk, 20, 0.0, "general codegen", "codegen"},
-    {"branch_dispatch", k_branch_dispatch, 10, 0.0, "general codegen", "codegen"},
     {"sort_blocks", k_sort_blocks, 20, 0.0, "general codegen", "codegen"},
-    {"recurse_fib", k_recurse_fib, 5, 0.0, "general codegen", "codegen"},
     {"str_search", k_str_search, 20, 0.0, "general codegen", "codegen"},
     {"binsearch", k_binsearch, 20, 0.0, "general codegen", "codegen"},
     {"call_direct", k_call_direct, 50, 0.0, "general codegen", "codegen"},
@@ -778,10 +563,18 @@ const kernel kernels[] = {
     {"cb_crossed", k_cb_crossed, 20, 0.0, "general codegen", "codegen"},
     {"cb_platform", k_cb_platform, 20, 0.0, "general codegen", "codegen"},
 
-    {"result_chain", k_result_chain, 100, 0.0, "idioms", "workload"},
-    {"result_wide", k_result_wide, 50, 0.0, "idioms", "workload"},
-    {"tag_dispatch", k_tag_dispatch, 50, 0.0, "idioms", "workload"},
-    {"vec_saxpy", k_vec_saxpy, 100, 0.0, "idioms", "workload"},
+    {"json_parse", w_json_parse, 2, 0.0, "text", "workload"},
+    {"regex_match", w_regex_match, 1, 0.0, "text", "workload"},
+    {"word_freq", w_word_freq, 1, 0.0, "text", "workload"},
+    {"text_format", w_text_format, 1, 0.0, "text", "workload"},
+    {"lz_compress", w_lz_compress, 2, 0.0, "text", "workload"},
+    {"hash_map", w_hash_map, 1, 0.0, "systems", "workload"},
+    {"sort_records", w_sort_records, 1, 0.0, "systems", "workload"},
+    {"binary_trees", w_binary_trees, 1, 0.0, "systems", "workload"},
+    {"bytecode_vm", w_bytecode_vm, 1, 0.0, "systems", "workload"},
+    {"nbody", w_nbody, 2, 1e-9, "numeric", "workload"},
+    {"ray_trace", w_ray_trace, 2, 1e-9, "numeric", "workload"},
+    {"matrix_lu", w_matrix_lu, 10, 1e-9, "numeric", "workload"},
 };
 
 const int kernel_count = (int)(sizeof(kernels) / sizeof(kernels[0]));

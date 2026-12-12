@@ -1,0 +1,143 @@
+# ray_trace: a small Whitted-style ray tracer. four spheres on a ground sphere,
+# one point light with hard shadows, and mirror reflections two bounces deep,
+# rendered at 160x120 and summed. lang/c/work/ray_trace.c is the C program
+
+use std.math.float;
+
+val RT_W:       i64 = 160;
+val RT_H:       i64 = 120;
+val RT_DEPTH:   i64 = 2;
+val RT_SPHERES: i64 = 5;
+
+# a point, direction or colour
+rec Vec3 {
+    x: f64;
+    y: f64;
+    z: f64;
+}
+
+# a sphere and its surface
+# ---
+# reflect: the share of its colour a mirror bounce supplies
+rec Sphere {
+    center:  Vec3;
+    radius:  f64;
+    color:   Vec3;
+    reflect: f64;
+}
+
+var scene: [RT_SPHERES]Sphere;
+val LIGHT: Vec3 = Vec3{x: -4.0, y: 6.0, z: -3.0};
+
+fun v3(x: f64, y: f64, z: f64) Vec3 {
+    ret Vec3{x: x, y: y, z: z};
+}
+
+fun add(a: Vec3, b: Vec3) Vec3 {
+    ret v3(a.x + b.x, a.y + b.y, a.z + b.z);
+}
+
+fun sub(a: Vec3, b: Vec3) Vec3 {
+    ret v3(a.x - b.x, a.y - b.y, a.z - b.z);
+}
+
+fun scale(a: Vec3, k: f64) Vec3 {
+    ret v3(a.x * k, a.y * k, a.z * k);
+}
+
+fun mul(a: Vec3, b: Vec3) Vec3 {
+    ret v3(a.x * b.x, a.y * b.y, a.z * b.z);
+}
+
+fun dot(a: Vec3, b: Vec3) f64 {
+    ret a.x * b.x + a.y * b.y + a.z * b.z;
+}
+
+fun unit(a: Vec3) Vec3 {
+    ret scale(a, 1.0 / float.sqrt_f64(dot(a, a)));
+}
+
+# place the spheres
+pub fun init() {
+    scene[0] = Sphere{center: v3(0.0, -1000.0, 0.0), radius: 999.0, color: v3(0.6, 0.6, 0.5), reflect: 0.1};
+    scene[1] = Sphere{center: v3(0.0, 0.0, 4.0), radius: 1.0, color: v3(0.9, 0.2, 0.2), reflect: 0.3};
+    scene[2] = Sphere{center: v3(-2.2, -0.2, 5.0), radius: 0.8, color: v3(0.2, 0.9, 0.3), reflect: 0.2};
+    scene[3] = Sphere{center: v3(2.0, 0.3, 5.5), radius: 1.3, color: v3(0.3, 0.4, 0.9), reflect: 0.6};
+    scene[4] = Sphere{center: v3(0.6, -0.6, 2.5), radius: 0.4, color: v3(0.9, 0.8, 0.2), reflect: 0.0};
+}
+
+# where a ray first meets the scene
+# ---
+# sphere: the sphere hit, or -1
+# t:      how far along the ray
+rec Hit {
+    sphere: i64;
+    t:      f64;
+}
+
+# the nearest hit along the ray past a small epsilon
+fun nearest(origin: Vec3, dir: Vec3) Hit {
+    var hit: Hit = Hit{sphere: -1, t: 1e30};
+    var i:   i64 = 0;
+    for (i < RT_SPHERES) {
+        val oc:   Vec3 = sub(origin, scene[i].center);
+        val b:    f64  = dot(oc, dir);
+        val c:    f64  = dot(oc, oc) - scene[i].radius * scene[i].radius;
+        val disc: f64  = b * b - c;
+        if (disc >= 0.0) {
+            val root: f64 = float.sqrt_f64(disc);
+            var t:    f64 = -b - root;
+            if (t < 1e-6) { t = -b + root; }
+            if (t >= 1e-6 && t < hit.t) {
+                hit.t      = t;
+                hit.sphere = i;
+            }
+        }
+        i = i + 1;
+    }
+    ret hit;
+}
+
+fun trace(origin: Vec3, dir: Vec3, depth: i64) Vec3 {
+    val hit: Hit = nearest(origin, dir);
+    if (hit.sphere < 0) { ret v3(0.2, 0.3, 0.5 + 0.5 * dir.y); }
+    val s:          *Sphere = ?scene[hit.sphere];
+    val p:          Vec3    = add(origin, scale(dir, hit.t));
+    val n:          Vec3    = unit(sub(p, s.center));
+    val to_light:   Vec3    = sub(LIGHT, p);
+    val light_dist: f64     = float.sqrt_f64(dot(to_light, to_light));
+    val l:          Vec3    = scale(to_light, 1.0 / light_dist);
+    var diffuse:    f64     = dot(n, l);
+    if (diffuse < 0.0) { diffuse = 0.0; }
+    if (diffuse > 0.0) {
+        val shadow: Hit = nearest(p, l);
+        if (shadow.sphere >= 0 && shadow.t < light_dist) { diffuse = 0.0; }
+    }
+    var color: Vec3 = scale(s.color, 0.1 + 0.9 * diffuse);
+    if (depth < RT_DEPTH && s.reflect > 0.0) {
+        val r:      Vec3 = sub(dir, scale(n, 2.0 * dot(dir, n)));
+        val bounce: Vec3 = trace(p, r, depth + 1);
+        color = add(scale(color, 1.0 - s.reflect), scale(mul(bounce, s.color), s.reflect));
+    }
+    ret color;
+}
+
+# render and sum
+pub fun run() f64 {
+    val eye: Vec3 = v3(0.0, 0.5, -1.0);
+    var sum: f64  = 0.0;
+    var y:   i64  = 0;
+    for (y < RT_H) {
+        var x: i64 = 0;
+        for (x < RT_W) {
+            val u:   f64  = (x::f64 - (RT_W / 2)::f64) / RT_H::f64;
+            val v:   f64  = ((RT_H / 2)::f64 - y::f64) / RT_H::f64;
+            val dir: Vec3 = unit(v3(u, v, 1.0));
+            val c:   Vec3 = trace(eye, dir, 0);
+            sum = sum + (c.x + c.y + c.z);
+            x   = x + 1;
+        }
+        y = y + 1;
+    }
+    ret sum;
+}

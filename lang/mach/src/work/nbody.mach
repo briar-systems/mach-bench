@@ -1,0 +1,121 @@
+# nbody: the benchmarks game's n-body, the Jovian planets around the sun,
+# advanced 20000 steps from the same start on each call, then the system's
+# energy. lang/c/work/nbody.c is the C program
+
+use std.math.float;
+
+val NB_BODIES:     i64 = 5;
+val NB_STEPS:      i64 = 20000;
+val PI:            f64 = 3.141592653589793;
+val SOLAR_MASS:    f64 = 4.0 * PI * PI;
+val DAYS_PER_YEAR: f64 = 365.24;
+
+# a body's position, velocity and mass
+rec Planet {
+    x:    f64;
+    y:    f64;
+    z:    f64;
+    vx:   f64;
+    vy:   f64;
+    vz:   f64;
+    mass: f64;
+}
+
+val START: [NB_BODIES]Planet = [NB_BODIES]Planet{
+    Planet{x: 0.0, y: 0.0, z: 0.0, vx: 0.0, vy: 0.0, vz: 0.0, mass: SOLAR_MASS},
+    Planet{x: 4.841431442464721, y: -1.1603200440274284, z: -0.10362204447112311,
+        vx: 0.001660076642744037 * DAYS_PER_YEAR, vy: 0.007699011184197404 * DAYS_PER_YEAR,
+        vz: -6.90460016972063e-05 * DAYS_PER_YEAR, mass: 0.0009547919384243266 * SOLAR_MASS},
+    Planet{x: 8.34336671824458, y: 4.124798564124305, z: -0.4035234171143214,
+        vx: -0.002767425107268624 * DAYS_PER_YEAR, vy: 0.004998528012349172 * DAYS_PER_YEAR,
+        vz: 2.3041729757376393e-05 * DAYS_PER_YEAR, mass: 0.0002858859806661308 * SOLAR_MASS},
+    Planet{x: 12.894369562139131, y: -15.111151401698631, z: -0.22330757889265573,
+        vx: 0.002964601375647616 * DAYS_PER_YEAR, vy: 0.0023784717395948095 * DAYS_PER_YEAR,
+        vz: -2.9658956854023756e-05 * DAYS_PER_YEAR, mass: 4.366244043351563e-05 * SOLAR_MASS},
+    Planet{x: 15.379697114850917, y: -25.919314609987964, z: 0.17925877295037118,
+        vx: 0.0026806777249038932 * DAYS_PER_YEAR, vy: 0.001628241700382423 * DAYS_PER_YEAR,
+        vz: -9.515922545197159e-05 * DAYS_PER_YEAR, mass: 5.1513890204661145e-05 * SOLAR_MASS}
+};
+
+# nothing to draw
+pub fun init() {}
+
+fun offset_momentum(b: *[NB_BODIES]Planet) {
+    var px: f64 = 0.0;
+    var py: f64 = 0.0;
+    var pz: f64 = 0.0;
+    var i:  i64 = 0;
+    for (i < NB_BODIES) {
+        px = px + b[0][i].vx * b[0][i].mass;
+        py = py + b[0][i].vy * b[0][i].mass;
+        pz = pz + b[0][i].vz * b[0][i].mass;
+        i  = i + 1;
+    }
+    b[0][0].vx = -px / SOLAR_MASS;
+    b[0][0].vy = -py / SOLAR_MASS;
+    b[0][0].vz = -pz / SOLAR_MASS;
+}
+
+fun advance(b: *[NB_BODIES]Planet, dt: f64) {
+    var i: i64 = 0;
+    for (i < NB_BODIES) {
+        val bi: *Planet = ?b[0][i];
+        var j:  i64     = i + 1;
+        for (j < NB_BODIES) {
+            val bj:  *Planet = ?b[0][j];
+            val dx:  f64     = bi.x - bj.x;
+            val dy:  f64     = bi.y - bj.y;
+            val dz:  f64     = bi.z - bj.z;
+            val d2:  f64     = dx * dx + dy * dy + dz * dz;
+            val mag: f64     = dt / (d2 * float.sqrt_f64(d2));
+            bi.vx = bi.vx - dx * bj.mass * mag;
+            bi.vy = bi.vy - dy * bj.mass * mag;
+            bi.vz = bi.vz - dz * bj.mass * mag;
+            bj.vx = bj.vx + dx * bi.mass * mag;
+            bj.vy = bj.vy + dy * bi.mass * mag;
+            bj.vz = bj.vz + dz * bi.mass * mag;
+            j     = j + 1;
+        }
+        i = i + 1;
+    }
+    i = 0;
+    for (i < NB_BODIES) {
+        val p: *Planet = ?b[0][i];
+        p.x = p.x + dt * p.vx;
+        p.y = p.y + dt * p.vy;
+        p.z = p.z + dt * p.vz;
+        i   = i + 1;
+    }
+}
+
+fun energy(b: *[NB_BODIES]Planet) f64 {
+    var e: f64 = 0.0;
+    var i: i64 = 0;
+    for (i < NB_BODIES) {
+        val bi: *Planet = ?b[0][i];
+        e = e + 0.5 * bi.mass * (bi.vx * bi.vx + bi.vy * bi.vy + bi.vz * bi.vz);
+        var j: i64 = i + 1;
+        for (j < NB_BODIES) {
+            val bj: *Planet = ?b[0][j];
+            val dx: f64     = bi.x - bj.x;
+            val dy: f64     = bi.y - bj.y;
+            val dz: f64     = bi.z - bj.z;
+            e = e - bi.mass * bj.mass / float.sqrt_f64(dx * dx + dy * dy + dz * dz);
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+    ret e;
+}
+
+# advance the system and read its energy
+pub fun run() f64 {
+    var b: [NB_BODIES]Planet = START;
+    offset_momentum(?b);
+    var s: i64 = 0;
+    for (s < NB_STEPS) {
+        advance(?b, 0.01);
+        s = s + 1;
+    }
+    ret energy(?b);
+}

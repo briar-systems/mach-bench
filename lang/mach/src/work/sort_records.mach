@@ -1,0 +1,72 @@
+# sort_records: 20000 records sorted by score, highest first, then by name,
+# then by id, with the library's sort and a comparator: std's sort_by. each
+# call sorts a fresh copy of the same input. lang/c/work/sort_records.c is the
+# C program
+
+use std.collections.sort;
+use std.memory;
+use std.types.size.usize;
+use std.types.string.str_compare;
+
+use c: bench.work.common;
+
+val SR_ROWS: i64 = 20000;
+
+# a row to sort
+# ---
+# name:  nul-terminated
+# age:   a payload carried along
+# id:    the row's place in the input
+# score: the primary key
+rec Record {
+    name:  [16]u8;
+    age:   i32;
+    id:    i32;
+    score: i64;
+}
+
+var input: [SR_ROWS]Record;
+var work:  [SR_ROWS]Record;
+
+# draw the rows
+pub fun init() {
+    var r: c.Rng = c.Rng{state: 0x534F5254};
+    var i: i64   = 0;
+    for (i < SR_ROWS) {
+        val len: u64 = 3 + c.rand(?r) % 10;
+        var k:   u64 = 0;
+        for (k < len) {
+            input[i].name[k] = ('a' + c.rand(?r) % 4)::u8;
+            k                = k + 1;
+        }
+        input[i].age   = (18 + c.rand(?r) % 80)::i32;
+        input[i].id    = i::i32;
+        input[i].score = (c.rand(?r) % 1000)::i64;
+        i              = i + 1;
+    }
+}
+
+fun by_score(a: *Record, b: *Record) i64 {
+    if (a.score != b.score) {
+        if (a.score > b.score) { ret -1; }
+        ret 1;
+    }
+    val by_name: i64 = str_compare(?a.name[0], ?b.name[0]);
+    if (by_name != 0) { ret by_name; }
+    if (a.id < b.id)  { ret -1; }
+    if (a.id > b.id)  { ret 1; }
+    ret 0;
+}
+
+# sort a fresh copy
+pub fun run() f64 {
+    memory.copy[Record](?work[0], ?input[0], SR_ROWS::usize);
+    sort.sort_by[Record](?work[0], SR_ROWS::usize, by_score);
+    var total: i64 = 0;
+    var i:     i64 = 0;
+    for (i < SR_ROWS) {
+        total = total + (i + 1) * (work[i].id + work[i].age)::i64;
+        i     = i + 1;
+    }
+    ret total::f64;
+}

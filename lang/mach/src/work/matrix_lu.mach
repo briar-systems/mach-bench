@@ -1,0 +1,188 @@
+# matrix_lu: a small linear-algebra pipeline on 96x96 f64 matrices. a product
+# of two inputs is made symmetric and diagonally dominant, factored by LU with
+# partial pivoting, and solved against a right-hand side. every matrix is
+# allocated for the call. lang/c/work/matrix_lu.c is the C program
+
+use A: std.allocator;
+use std.math.float;
+use std.types.bool.bool;
+use std.types.bool.false;
+use std.types.bool.true;
+use std.types.result.res;
+use std.types.size.usize;
+
+use c: bench.work.common;
+
+val LU_N:     i64   = 96;
+val LU_ELEMS: usize = 9216;
+
+var mat_a: [LU_ELEMS]f64;
+var mat_b: [LU_ELEMS]f64;
+var rhs:   [LU_N]f64;
+
+# draw the inputs
+pub fun init() {
+    var r: c.Rng = c.Rng{state: 0x4C554D4154};
+    var i: usize = 0;
+    for (i < LU_ELEMS) {
+        mat_a[i] = (c.rand(?r) % 2001)::f64 / 1000.0 - 1.0;
+        mat_b[i] = (c.rand(?r) % 2001)::f64 / 1000.0 - 1.0;
+        i        = i + 1;
+    }
+    var k: i64 = 0;
+    for (k < LU_N) {
+        rhs[k] = (c.rand(?r) % 1001)::f64 / 100.0;
+        k      = k + 1;
+    }
+}
+
+# the matrices one call allocates
+# ---
+# m:    the product
+# s:    the system, factored in place
+# x:    the solution
+# perm: the row each pivot came from
+rec Work {
+    m:    *f64;
+    s:    *f64;
+    x:    *f64;
+    perm: *i64;
+}
+
+fun release(w: *Work) {
+    if (w.m != nil)    { A.deallocate[f64](?c.alloc, w.m, LU_ELEMS); }
+    if (w.s != nil)    { A.deallocate[f64](?c.alloc, w.s, LU_ELEMS); }
+    if (w.x != nil)    { A.deallocate[f64](?c.alloc, w.x, LU_N::usize); }
+    if (w.perm != nil) { A.deallocate[i64](?c.alloc, w.perm, LU_N::usize); }
+}
+
+fun acquire(w: *Work) bool {
+    val m: res[*f64, A.Error] = A.zallocate[f64](?c.alloc, LU_ELEMS);
+    if (sel m.err) { ret false; }
+    w.m = m.ok;
+    val s: res[*f64, A.Error] = A.allocate[f64](?c.alloc, LU_ELEMS);
+    if (sel s.err) { ret false; }
+    w.s = s.ok;
+    val x: res[*f64, A.Error] = A.allocate[f64](?c.alloc, LU_N::usize);
+    if (sel x.err) { ret false; }
+    w.x = x.ok;
+    val perm: res[*i64, A.Error] = A.allocate[i64](?c.alloc, LU_N::usize);
+    if (sel perm.err) { ret false; }
+    w.perm = perm.ok;
+    ret true;
+}
+
+# multiply, factor, solve
+pub fun run() f64 {
+    val n: i64  = LU_N;
+    var w: Work = Work{};
+    if (!acquire(?w)) {
+        release(?w);
+        ret -1.0;
+    }
+    val m:    *f64 = w.m;
+    val s:    *f64 = w.s;
+    val x:    *f64 = w.x;
+    val perm: *i64 = w.perm;
+
+    var i: i64 = 0;
+    for (i < n) {
+        var k: i64 = 0;
+        for (k < n) {
+            val aik: f64 = mat_a[i * n + k];
+            var j:   i64 = 0;
+            for (j < n) {
+                m[i * n + j] = m[i * n + j] + aik * mat_b[k * n + j];
+                j            = j + 1;
+            }
+            k = k + 1;
+        }
+        i = i + 1;
+    }
+    i = 0;
+    for (i < n) {
+        var j: i64 = 0;
+        for (j < n) {
+            s[i * n + j] = m[i * n + j] + m[j * n + i];
+            j            = j + 1;
+        }
+        s[i * n + i] = s[i * n + i] + 4.0 * n::f64;
+        i            = i + 1;
+    }
+
+    i = 0;
+    for (i < n) {
+        perm[i] = i;
+        i       = i + 1;
+    }
+    var k: i64 = 0;
+    for (k < n) {
+        var p:   i64 = k;
+        var big: f64 = float.abs_f64(s[k * n + k]);
+        i = k + 1;
+        for (i < n) {
+            val v: f64 = float.abs_f64(s[i * n + k]);
+            if (v > big) {
+                big = v;
+                p   = i;
+            }
+            i = i + 1;
+        }
+        if (p != k) {
+            var j: i64 = 0;
+            for (j < n) {
+                val t: f64 = s[k * n + j];
+                s[k * n + j] = s[p * n + j];
+                s[p * n + j] = t;
+                j            = j + 1;
+            }
+            val t: i64 = perm[k];
+            perm[k] = perm[p];
+            perm[p] = t;
+        }
+        i = k + 1;
+        for (i < n) {
+            val f: f64 = s[i * n + k] / s[k * n + k];
+            s[i * n + k] = f;
+            var j: i64 = k + 1;
+            for (j < n) {
+                s[i * n + j] = s[i * n + j] - f * s[k * n + j];
+                j            = j + 1;
+            }
+            i = i + 1;
+        }
+        k = k + 1;
+    }
+
+    i = 0;
+    for (i < n) {
+        var v: f64 = rhs[perm[i]];
+        var j: i64 = 0;
+        for (j < i) {
+            v = v - s[i * n + j] * x[j];
+            j = j + 1;
+        }
+        x[i] = v;
+        i    = i + 1;
+    }
+    i = n - 1;
+    for (i >= 0) {
+        var v: f64 = x[i];
+        var j: i64 = i + 1;
+        for (j < n) {
+            v = v - s[i * n + j] * x[j];
+            j = j + 1;
+        }
+        x[i] = v / s[i * n + i];
+        i    = i - 1;
+    }
+
+    var sum: f64 = 0.0;
+    i = 0;
+    for (i < n) {
+        sum = sum + x[i] * (i + 1)::f64;
+        i   = i + 1;
+    }
+    release(?w);
+    ret sum;
+}

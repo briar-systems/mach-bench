@@ -1,0 +1,150 @@
+# lz_compress: an LZ77 compressor in the style of LZ4's fast mode, a hash of the
+# next four bytes finding the last place they occurred, then the matching
+# decompressor, over 256 KB of text. the round trip is checked byte for byte.
+# lang/c/work/lz_compress.c is the C program
+
+use A: std.allocator;
+use std.memory;
+use std.types.bool.bool;
+use std.types.result.res;
+use std.types.size.usize;
+
+use c: bench.work.common;
+
+val LZ_LEN:       usize = 262144;
+val LZ_HASH_BITS: u32   = 14;
+val LZ_HASH_SIZE: usize = 16384;
+val LZ_MIN_MATCH: usize = 4;
+val LZ_MAX_MATCH: usize = LZ_MIN_MATCH + 127;
+val LZ_MAX_RUN:   usize = 128;
+val LZ_WINDOW:    usize = 65535;
+
+var input:     [LZ_LEN]u8;
+var vocab:     [512][10]u8;
+var vocab_len: [512]u64;
+
+# build the text
+pub fun init() {
+    var r: c.Rng = c.Rng{state: 0x4C5A3737};
+    var v: i64   = 0;
+    for (v < 512) {
+        vocab_len[v] = 1 + c.rand(?r) % 9;
+        var k: u64 = 0;
+        for (k < vocab_len[v]) {
+            vocab[v][k] = ('a' + c.rand(?r) % 26)::u8;
+            k           = k + 1;
+        }
+        v = v + 1;
+    }
+    var pos: usize = 0;
+    for (pos < LZ_LEN) {
+        val x:  u64 = c.rand(?r);
+        val at: u64 = ((x & 511) * ((x >> 16) & 511)) >> 9;
+        var k:  u64 = 0;
+        for (k < vocab_len[at] && pos < LZ_LEN) {
+            input[pos] = vocab[at][k];
+            pos        = pos + 1;
+            k          = k + 1;
+        }
+        if (pos < LZ_LEN) {
+            if ((x >> 40) % 16 == 0) { input[pos] = '\n'; }
+            or                       { input[pos] = ' '; }
+            pos = pos + 1;
+        }
+    }
+}
+
+# literal runs are a token of length - 1 below 0x80 and the bytes; a match is
+# 0x80 | (length - 4) and a little-endian 16-bit distance back
+fun emit_literals(src: *u8, from: usize, to: usize, out: *u8, op: usize) usize {
+    var at: usize = from;
+    var o:  usize = op;
+    for (at < to) {
+        var run: usize = to - at;
+        if (run > LZ_MAX_RUN) { run = LZ_MAX_RUN; }
+        out[o] = (run - 1)::u8;
+        o      = o + 1;
+        memory.copy[u8](?out[o], ?src[at], run);
+        o  = o + run;
+        at = at + run;
+    }
+    ret o;
+}
+
+fun compress(src: *u8, n: usize, out: *u8) usize {
+    var head: [LZ_HASH_SIZE]u32;
+    var ip:   usize = 0;
+    var op:   usize = 0;
+    var lit:  usize = 0;
+    for (ip + LZ_MIN_MATCH <= n) {
+        val word: u32   = src[ip]::u32 | (src[ip + 1]::u32 << 8) | (src[ip + 2]::u32 << 16) | (src[ip + 3]::u32 << 24);
+        val h:    u32   = (word * 2654435761) >> (32 - LZ_HASH_BITS);
+        val cand: usize = head[h]::usize;
+        head[h] = (ip + 1)::u32;
+        if (cand != 0) {
+            val back: usize = cand - 1;
+            if (ip - back <= LZ_WINDOW && memory.equal[u8](?src[back], ?src[ip], LZ_MIN_MATCH)) {
+                var len: usize = LZ_MIN_MATCH;
+                for (ip + len < n && len < LZ_MAX_MATCH && src[back + len] == src[ip + len]) { len = len + 1; }
+                op = emit_literals(src, lit, ip, out, op);
+                val dist: usize = ip - back;
+                out[op]     = (0x80 | (len - LZ_MIN_MATCH))::u8;
+                out[op + 1] = (dist & 0xFF)::u8;
+                out[op + 2] = (dist >> 8)::u8;
+                op          = op + 3;
+                ip          = ip + len;
+                lit         = ip;
+                cnt;
+            }
+        }
+        ip = ip + 1;
+    }
+    ret emit_literals(src, lit, n, out, op);
+}
+
+fun decompress(src: *u8, n: usize, out: *u8) usize {
+    var ip: usize = 0;
+    var op: usize = 0;
+    for (ip < n) {
+        val t: u8 = src[ip];
+        ip = ip + 1;
+        if (t < 0x80) {
+            val run: usize = t::usize + 1;
+            memory.copy[u8](?out[op], ?src[ip], run);
+            ip = ip + run;
+            op = op + run;
+        }
+        or {
+            val len:  usize = (t & 0x7F)::usize + LZ_MIN_MATCH;
+            val dist: usize = src[ip]::usize | (src[ip + 1]::usize << 8);
+            ip = ip + 2;
+            var k: usize = 0;
+            for (k < len) {
+                out[op] = out[op - dist];
+                op      = op + 1;
+                k       = k + 1;
+            }
+        }
+    }
+    ret op;
+}
+
+# compress, decompress, and check the round trip
+pub fun run() f64 {
+    val bound:  usize             = LZ_LEN + LZ_LEN / LZ_MAX_RUN + 16;
+    val packed: res[*u8, A.Error] = A.allocate[u8](?c.alloc, bound);
+    if (sel packed.err) { ret -1.0; }
+    val unpacked: res[*u8, A.Error] = A.allocate[u8](?c.alloc, LZ_LEN);
+    if (sel unpacked.err) {
+        A.deallocate[u8](?c.alloc, packed.ok, bound);
+        ret -1.0;
+    }
+    val packed_len:   usize = compress(?input[0], LZ_LEN, packed.ok);
+    val unpacked_len: usize = decompress(packed.ok, packed_len, unpacked.ok);
+    val same:         bool  = unpacked_len == LZ_LEN && memory.equal[u8](unpacked.ok, ?input[0], LZ_LEN);
+    val h:            u64   = c.fnv1a(c.FNV_BASIS, packed.ok, packed_len);
+    A.deallocate[u8](?c.alloc, packed.ok, bound);
+    A.deallocate[u8](?c.alloc, unpacked.ok, LZ_LEN);
+    if (!same) { ret -2.0; }
+    ret packed_len::f64 + (h % 1000003)::f64;
+}

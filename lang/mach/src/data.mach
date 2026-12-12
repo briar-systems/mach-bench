@@ -1,37 +1,37 @@
-# deterministic benchmark inputs, shared by every kernel
+# deterministic inputs of the codegen kernels. each workload draws its own
+# from its own seed, in init below
 #
 # mirrors lang/c/kernels.c exactly: same sizes, same PRNG, same fill order. both
 # implementations therefore see bit-identical arrays, which is what makes the
 # reported checksums directly comparable.
 
+use bench.work.binary_trees;
+use bench.work.bytecode_vm;
+use bench.work.hash_map;
+use bench.work.json_parse;
+use bench.work.lz_compress;
+use bench.work.matrix_lu;
+use bench.work.nbody;
+use bench.work.ray_trace;
+use bench.work.regex_match;
+use bench.work.sort_records;
+use bench.work.text_format;
+use bench.work.word_freq;
+
 # working-set sizes, shared with lang/c/bench.h
-pub val N_SMALL:    i64 = 65536;    # 256 KB as f32 -- L2 resident
-pub val N_BYTES:    i64 = 262144;   # 256 KB as u8
-pub val N_STREAM:   i64 = 2097152;  # 8 MB per array, 24 MB across the triad
-pub val MAT_N:      i64 = 96;       # 96x96 f32 matmul
+pub val N_SMALL:    i64 = 65536;   # 256 KB as f32 -- L2 resident
+pub val N_BYTES:    i64 = 262144;  # 256 KB as u8
+pub val MAT_N:      i64 = 96;      # 96x96 f32 matmul
 pub val MAT_ELEMS:  i64 = MAT_N * MAT_N;
-pub val N_PART:     i64 = 16384;   # particles, 24 bytes each
+pub val N_PART:     i64 = 16384;   # bodies, 36 bytes each
 pub val N_SORT:     i64 = 4096;    # sort scratch, sorted in blocks
 pub val SORT_BLOCK: i64 = 64;      # insertion-sort block length
 pub val N_QUERY:    i64 = 8192;    # binary-search queries
-pub val FIB_N:      i64 = 27;      # naive recursive fibonacci depth
 pub val NEEDLE_AT:  i64 = 200000;  # offset in u8_a the search needle comes from
 pub val NEEDLE_LEN: i64 = 8;
 pub val N_LIMB:     i64 = 32768;   # u64 limbs, 256 KB per array
 pub val N_TREE:     i64 = 16384;   # tree nodes, 12 bytes each
-pub val N_ITEM:     i64 = 16384;   # tagged items
 pub val N_TEXT:     i64 = 262144;  # decimal text, 256 KB
-
-# a particle in array-of-structures layout; lang/c/bench.h declares the same struct
-# so the two agree on field order and stride
-pub rec Particle {
-    x:  f32;
-    y:  f32;
-    z:  f32;
-    vx: f32;
-    vy: f32;
-    vz: f32;
-}
 
 # a particle with a slot for its next position, so an update stores back
 # without changing its own inputs
@@ -54,19 +54,6 @@ pub rec Node {
     val:   i32;
 }
 
-pub rec Pair {
-    a: i32;
-    b: i32;
-}
-
-# a tagged value; lang/c/bench.h declares the same cases as a kind and a union
-pub tag Item: u8 {
-    none;
-    small: i32;
-    pair:  Pair;
-    wide:  i64;
-}
-
 pub var f32_a:     [N_SMALL]f32;
 pub var f32_b:     [N_SMALL]f32;
 pub var f32_out:   [N_SMALL]f32;
@@ -76,14 +63,9 @@ pub var i32_a:     [N_SMALL]i32;
 pub var i32_b:     [N_SMALL]i32;
 pub var i64_out:   [N_SMALL]i64;
 pub var u8_a:      [N_BYTES]u8;
-pub var st_a:      [N_STREAM]f32;
-pub var st_b:      [N_STREAM]f32;
-pub var st_out:    [N_STREAM]f32;
 pub var mat_a:     [MAT_ELEMS]f32;
 pub var mat_b:     [MAT_ELEMS]f32;
 pub var mat_out:   [MAT_ELEMS]f32;
-pub var parts:     [N_PART]Particle;
-pub var chase:     [N_SMALL]i32;  # a single random cycle over [0, N_SMALL)
 pub var sortbuf:   [N_SORT]i32;   # scratch, refilled by the sort kernel
 pub var sorted_a:  [N_SMALL]i32;  # strictly ascending: sorted_a[i] == 2*i
 pub var needle:    [NEEDLE_LEN]u8;
@@ -94,7 +76,6 @@ pub var u8_out:    [N_BYTES]u8;
 pub var bodies:    [N_PART]Body;
 pub var nodes:     [N_TREE]Node;  # a complete tree stored in shuffled order
 pub var tree_root: i32 = 0;
-pub var items:     [N_ITEM]Item;
 pub var text:      [N_TEXT]u8;  # space-separated decimal integers
 
 var rng: u64 = 0x9E3779B97F4A7C15;
@@ -141,13 +122,6 @@ pub fun init() {
     }
 
     i = 0;
-    for (i < N_STREAM) {
-        st_a[i] = (next_byte()::f32) * 0.00390625;
-        st_b[i] = (next_byte()::f32) * 0.00390625;
-        i       = i + 1;
-    }
-
-    i = 0;
     for (i < MAT_ELEMS) {
         mat_a[i] = (next_byte()::f32) * 0.00390625;
         mat_b[i] = (next_byte()::f32) * 0.00390625;
@@ -156,13 +130,13 @@ pub fun init() {
 
     i = 0;
     for (i < N_PART) {
-        parts[i].x  = (next_byte()::f32) * 0.00390625;
-        parts[i].y  = (next_byte()::f32) * 0.00390625;
-        parts[i].z  = (next_byte()::f32) * 0.00390625;
-        parts[i].vx = (next_byte()::f32) * 0.00390625;
-        parts[i].vy = (next_byte()::f32) * 0.00390625;
-        parts[i].vz = (next_byte()::f32) * 0.00390625;
-        i           = i + 1;
+        bodies[i].x  = (next_byte()::f32) * 0.00390625;
+        bodies[i].y  = (next_byte()::f32) * 0.00390625;
+        bodies[i].z  = (next_byte()::f32) * 0.00390625;
+        bodies[i].vx = (next_byte()::f32) * 0.00390625;
+        bodies[i].vy = (next_byte()::f32) * 0.00390625;
+        bodies[i].vz = (next_byte()::f32) * 0.00390625;
+        i            = i + 1;
     }
 
     # sorted_a is strictly ascending, so binary search needs no sort at init
@@ -170,29 +144,6 @@ pub fun init() {
     for (i < N_SMALL) {
         sorted_a[i] = (2 * i)::i32;
         i           = i + 1;
-    }
-
-    # build a single Hamiltonian cycle over [0, N_SMALL): Fisher-Yates a
-    # permutation, then link each element to its successor. chase[] is walked one
-    # dependent load at a time, so no prefetcher can run ahead of it.
-    # i64_out doubles as the permutation scratch -- it is output-only elsewhere.
-    i = 0;
-    for (i < N_SMALL) {
-        i64_out[i] = i;
-        i          = i + 1;
-    }
-    i = N_SMALL - 1;
-    for (i > 0) {
-        val j: i64 = (next() % ((i + 1)::u64))::i64;
-        val t: i64 = i64_out[i];
-        i64_out[i] = i64_out[j];
-        i64_out[j] = t;
-        i          = i - 1;
-    }
-    i = 0;
-    for (i < N_SMALL) {
-        chase[i64_out[i]] = i64_out[(i + 1) % N_SMALL]::i32;
-        i                 = i + 1;
     }
 
     i = 0;
@@ -208,20 +159,6 @@ pub fun init() {
         limb_a[i] = next();
         limb_b[i] = next();
         i         = i + 1;
-    }
-
-    i = 0;
-    for (i < N_PART) {
-        bodies[i].x  = parts[i].x;
-        bodies[i].y  = parts[i].y;
-        bodies[i].z  = parts[i].z;
-        bodies[i].vx = parts[i].vx;
-        bodies[i].vy = parts[i].vy;
-        bodies[i].vz = parts[i].vz;
-        bodies[i].nx = 0.0;
-        bodies[i].ny = 0.0;
-        bodies[i].nz = 0.0;
-        i            = i + 1;
     }
 
     # a complete binary tree over logical positions, each stored at a shuffled
@@ -252,27 +189,6 @@ pub fun init() {
     }
     tree_root = i64_out[0]::i32;
 
-    # three draws per item whatever its case, so the two sides stay in step
-    i = 0;
-    for (i < N_ITEM) {
-        val kind: u64 = next() & 3;
-        val a:    u64 = next_byte();
-        val b:    u64 = next_byte();
-        if (kind == 1) {
-            items[i] = Item.small{a::i32};
-        }
-        or (kind == 2) {
-            items[i] = Item.pair{Pair{a: a::i32, b: b::i32}};
-        }
-        or (kind == 3) {
-            items[i] = Item.wide{(a * 65536 + b)::i64};
-        }
-        or {
-            items[i] = Item.none{};
-        }
-        i = i + 1;
-    }
-
     # decimal integers of one to six digits, each followed by a space, then
     # spaces to the end
     var pos: i64 = 0;
@@ -291,4 +207,18 @@ pub fun init() {
         text[pos] = 32;
         pos       = pos + 1;
     }
+
+    # each workload draws from its own seed, so none moves when another changes
+    json_parse.init();
+    regex_match.init();
+    word_freq.init();
+    text_format.init();
+    lz_compress.init();
+    hash_map.init();
+    sort_records.init();
+    binary_trees.init();
+    bytecode_vm.init();
+    nbody.init();
+    ray_trace.init();
+    matrix_lu.init();
 }

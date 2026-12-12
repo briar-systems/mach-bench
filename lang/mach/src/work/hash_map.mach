@@ -1,0 +1,90 @@
+# hash_map: a hash table from u64 to u64 put through a mix of work: 40000
+# inserts, 80000 lookups that hit half the time, a third of the keys removed,
+# the lookups again, the removed keys put back, and a walk over what is left.
+# this is std's Map. lang/c/work/hash_map.c is the table a C programmer writes
+
+use A: std.allocator;
+use std.collections.map;
+use std.collections.map.Map;
+use std.types.bool.bool;
+use std.types.option.opt;
+use std.types.result.res;
+
+use c: bench.work.common;
+
+val HM_KEYS:    i64 = 40000;
+val HM_QUERIES: i64 = 80000;
+
+var keys:    [HM_KEYS]u64;
+var queries: [HM_QUERIES]u64;
+
+# draw the keys, and queries of which about half are keys
+pub fun init() {
+    var r: c.Rng = c.Rng{state: 0x484153484D4150};
+    var i: i64   = 0;
+    for (i < HM_KEYS) {
+        keys[i] = c.rand(?r);
+        i       = i + 1;
+    }
+    i = 0;
+    for (i < HM_QUERIES) {
+        val x: u64 = c.rand(?r);
+        if ((x & 1) != 0) { queries[i] = keys[(x >> 1) % HM_KEYS::u64]; }
+        or                { queries[i] = c.rand(?r); }
+        i = i + 1;
+    }
+}
+
+# the mix of work
+pub fun run() f64 {
+    var m:     Map[u64, u64] = map.init[u64, u64](?c.alloc);
+    var total: i64           = 0;
+    var i:     i64           = 0;
+    for (i < HM_KEYS) {
+        val put: res[bool, A.Error] = map.insert[u64, u64](?m, keys[i], i::u64);
+        if (sel put.err) {
+            map.dnit[u64, u64](?m);
+            ret -1.0;
+        }
+        i = i + 1;
+    }
+    var round: i64 = 1;
+    for (round <= 2) {
+        var hits: i64 = 0;
+        var sum:  i64 = 0;
+        i = 0;
+        for (i < HM_QUERIES) {
+            val found: opt[*u64] = map.get[u64, u64](?m, ?queries[i]);
+            if (sel found.some) {
+                hits = hits + 1;
+                sum  = sum + (@found.some)::i64;
+            }
+            i = i + 1;
+        }
+        total = total + hits * round + sum * (round + 2);
+        if (round == 1) {
+            i = 0;
+            for (i < HM_KEYS) {
+                if (map.remove[u64, u64](?m, ?keys[i])) { total = total + 1; }
+                i = i + 3;
+            }
+        }
+        round = round + 1;
+    }
+    i = 0;
+    for (i < HM_KEYS) {
+        val put: res[bool, A.Error] = map.insert[u64, u64](?m, keys[i], (i * 2)::u64);
+        if (sel put.err) {
+            map.dnit[u64, u64](?m);
+            ret -1.0;
+        }
+        i = i + 3;
+    }
+    var left: i64      = 0;
+    var it:   map.Iter = map.iter[u64, u64](?m);
+    var e:    map.Entry[u64, u64];
+    for (map.next[u64, u64](?m, ?it, ?e)) { left = left + (@e.value)::i64; }
+    total = total + map.length[u64, u64](m)::i64 * 11 + left * 13;
+    map.dnit[u64, u64](?m);
+    ret total::f64;
+}

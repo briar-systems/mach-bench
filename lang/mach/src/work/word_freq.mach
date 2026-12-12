@@ -1,0 +1,173 @@
+# word_freq: the classic word count. 60000 words of text are split into words,
+# lowercased, and counted in std's map keyed by the word, then the counts are
+# sorted by count and then by word with std's sort, and the top of the list is
+# read. lang/c/work/word_freq.c is the C program
+
+use A: std.allocator;
+use std.collections.map;
+use std.collections.map.Map;
+use std.collections.sort;
+use std.text.string.str_free;
+use std.types.bool.bool;
+use std.types.option.opt;
+use std.types.result.res;
+use std.types.size.usize;
+use std.types.string.StrError;
+use std.types.string.str;
+use std.types.string.str_compare;
+use std.types.string.str_copy;
+use std.types.string.str_len;
+
+use c: bench.work.common;
+
+val WF_VOCAB:    i64   = 4096;
+val WF_WORDS:    i64   = 60000;
+val WF_CAP:      usize = 720000;
+val WF_TOP:      usize = 64;
+val WF_MAX_WORD: usize = 32;
+
+var text:     [WF_CAP]u8;
+var text_len: usize = 0;
+var vocab:    [WF_VOCAB][12]u8;
+
+# build the text
+pub fun init() {
+    var r: c.Rng = c.Rng{state: 0x574F524446};
+    var v: i64   = 0;
+    for (v < WF_VOCAB) {
+        val len: u64 = 2 + c.rand(?r) % 8;
+        var k:   u64 = 0;
+        for (k < len) {
+            vocab[v][k] = ('a' + c.rand(?r) % 26)::u8;
+            k           = k + 1;
+        }
+        vocab[v][len] = 0;
+        v             = v + 1;
+    }
+    # the product of two uniform draws leans toward the front of the
+    # vocabulary, so a few words are common and most are rare
+    text_len = 0;
+    var w: i64 = 0;
+    for (w < WF_WORDS) {
+        val x:     u64 = c.rand(?r);
+        val idx:   u64 = ((x & 4095) * ((x >> 20) & 4095)) >> 12;
+        val cap:   u64 = c.rand(?r) % 8;
+        val punct: u64 = c.rand(?r) % 12;
+        val sep:   u64 = c.rand(?r) % 10;
+        var k:     u64 = 0;
+        for (vocab[idx][k] != 0) {
+            var ch: u8 = vocab[idx][k];
+            if (k == 0 && cap == 0) { ch = ch - 'a' + 'A'; }
+            text[text_len] = ch;
+            text_len       = text_len + 1;
+            k              = k + 1;
+        }
+        if (punct == 0) {
+            text[text_len] = ',';
+            text_len       = text_len + 1;
+        }
+        if (punct == 1) {
+            text[text_len] = '.';
+            text_len       = text_len + 1;
+        }
+        if (sep == 0) { text[text_len] = '\n'; }
+        or            { text[text_len] = ' '; }
+        text_len = text_len + 1;
+        w        = w + 1;
+    }
+}
+
+# a word and how often it occurs
+rec Count {
+    word:  str;
+    count: i64;
+}
+
+fun by_count(a: *Count, b: *Count) i64 {
+    if (a.count != b.count) {
+        if (a.count > b.count) { ret -1; }
+        ret 1;
+    }
+    ret str_compare(a.word, b.word);
+}
+
+fun is_letter(ch: u8) bool {
+    ret (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z');
+}
+
+# free every key the map owns, then the map
+fun release(m: *Map[str, i64]) {
+    var it: map.Iter = map.iter[str, i64](m);
+    var e:  map.Entry[str, i64];
+    for (map.next[str, i64](m, ?it, ?e)) {
+        str_free(?c.alloc, @e.key);
+    }
+    map.dnit[str, i64](m);
+}
+
+# count, sort, and read the top
+pub fun run() f64 {
+    var counts: Map[str, i64] = map.init[str, i64](?c.alloc);
+    var word:   [WF_MAX_WORD]u8;
+    var key:    str           = ?word[0];
+    var i:      usize         = 0;
+    for (i < text_len) {
+        for (i < text_len && !is_letter(text[i])) { i = i + 1; }
+        var n: usize = 0;
+        for (i < text_len && is_letter(text[i])) {
+            var ch: u8 = text[i];
+            i = i + 1;
+            if (ch <= 'Z') { ch = ch - 'A' + 'a'; }
+            if (n + 1 < WF_MAX_WORD) {
+                word[n] = ch;
+                n       = n + 1;
+            }
+        }
+        if (n == 0) { brk; }
+        word[n] = 0;
+        val seen: opt[*i64] = map.get[str, i64](?counts, ?key);
+        if (sel seen.some) {
+            @seen.some = @seen.some + 1;
+            cnt;
+        }
+        val copied: res[str, StrError] = str_copy(?c.alloc, key);
+        if (sel copied.err) {
+            release(?counts);
+            ret -1.0;
+        }
+        val put: res[bool, A.Error] = map.insert[str, i64](?counts, copied.ok, 1);
+        if (sel put.err) {
+            str_free(?c.alloc, copied.ok);
+            release(?counts);
+            ret -1.0;
+        }
+    }
+
+    val n:   usize                = map.length[str, i64](counts);
+    val got: res[*Count, A.Error] = A.allocate[Count](?c.alloc, n);
+    if (sel got.err) {
+        release(?counts);
+        ret -1.0;
+    }
+    val list: *Count   = got.ok;
+    var it:   map.Iter = map.iter[str, i64](?counts);
+    var e:    map.Entry[str, i64];
+    var at:   usize    = 0;
+    for (map.next[str, i64](?counts, ?it, ?e)) {
+        list[at] = Count{word: @e.key, count: @e.value};
+        at       = at + 1;
+    }
+    sort.sort_by[Count](list, n, by_count);
+
+    var total: i64   = n::i64;
+    var h:     u64   = c.FNV_BASIS;
+    var k:     usize = 0;
+    for (k < WF_TOP && k < n) {
+        total = total + list[k].count * (k + 1)::i64;
+        h     = c.fnv1a(h, list[k].word, str_len(list[k].word));
+        k     = k + 1;
+    }
+    A.deallocate[Count](?c.alloc, list, n);
+    release(?counts);
+    ret (total + (h % 1000003)::i64)::f64;
+}

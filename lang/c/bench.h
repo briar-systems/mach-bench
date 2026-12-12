@@ -13,26 +13,16 @@
 // working-set sizes, shared with lang/mach/src/data.mach
 #define N_SMALL 65536   // 256 KB as f32 -- L2 resident
 #define N_BYTES 262144  // 256 KB as u8
-#define N_STREAM 2097152 // 8 MB per array, 24 MB working set across the triad
 #define MAT_N 96        // 96x96 f32 matmul
-#define N_PART 16384    // particles, 24 bytes each
+#define N_PART 16384    // bodies, 36 bytes each
 #define N_SORT 4096     // sort scratch, sorted in blocks
 #define SORT_BLOCK 64   // insertion-sort block length
 #define N_QUERY 8192    // binary-search queries
-#define FIB_N 27        // naive recursive fibonacci depth
 #define NEEDLE_AT 200000 // offset in u8_a the search needle is copied from
 #define NEEDLE_LEN 8
 #define N_LIMB 32768    // u64 limbs, 256 KB per array
 #define N_TREE 16384    // tree nodes, 12 bytes each
-#define N_ITEM 16384    // tagged items
 #define N_TEXT 262144   // decimal text, 256 KB
-
-// a particle in array-of-structures layout; the Mach side declares the same
-// record so the two agree on field order and stride
-typedef struct {
-    float x, y, z;
-    float vx, vy, vz;
-} particle;
 
 // a particle with a slot for its next position, so an update stores back
 // without changing its own inputs
@@ -48,19 +38,6 @@ typedef struct {
     int32_t val;
 } node;
 
-// a tagged value; the Mach side declares the same cases as a `tag`
-enum { ITEM_NONE = 0, ITEM_SMALL = 1, ITEM_PAIR = 2, ITEM_WIDE = 3 };
-typedef struct {
-    uint8_t kind;
-    union {
-        int32_t small;
-        struct {
-            int32_t a, b;
-        } pair;
-        int64_t wide;
-    } u;
-} item;
-
 // deterministic input data, generated once at startup
 extern float f32_a[N_SMALL];
 extern float f32_b[N_SMALL];
@@ -71,14 +48,9 @@ extern int32_t i32_a[N_SMALL];
 extern int32_t i32_b[N_SMALL];
 extern int64_t i64_out[N_SMALL];
 extern uint8_t u8_a[N_BYTES];
-extern float st_a[N_STREAM];
-extern float st_b[N_STREAM];
-extern float st_out[N_STREAM];
 extern float mat_a[MAT_N * MAT_N];
 extern float mat_b[MAT_N * MAT_N];
 extern float mat_out[MAT_N * MAT_N];
-extern particle parts[N_PART];
-extern int32_t chase[N_SMALL];   // a single random cycle over [0, N_SMALL)
 extern int32_t sortbuf[N_SORT];  // scratch, refilled by the sort kernel
 extern int32_t sorted_a[N_SMALL]; // strictly ascending: sorted_a[i] == 2*i
 extern uint8_t needle[NEEDLE_LEN];
@@ -89,7 +61,6 @@ extern uint8_t u8_out[N_BYTES];
 extern body bodies[N_PART];
 extern node nodes[N_TREE];  // a complete tree stored in shuffled order
 extern int32_t tree_root;
-extern item items[N_ITEM];
 extern uint8_t text[N_TEXT]; // space-separated decimal integers
 
 // xorshift64* -- the shared PRNG; the Mach side implements the same recurrence
@@ -126,5 +97,28 @@ typedef struct {
 
 extern const kernel kernels[];
 extern const int kernel_count;
+
+// the workload tier: one program per file under work/, each with an init that
+// builds its own input from its own seed and a run that does the whole job.
+// see doc/kernels.md
+#define WORKLOADS(X) \
+    X(json_parse)    \
+    X(regex_match)   \
+    X(word_freq)     \
+    X(text_format)   \
+    X(lz_compress)   \
+    X(hash_map)      \
+    X(sort_records)  \
+    X(binary_trees)  \
+    X(bytecode_vm)   \
+    X(nbody)         \
+    X(ray_trace)     \
+    X(matrix_lu)
+
+#define DECLARE_WORKLOAD(name) \
+    void w_##name##_init(void); \
+    double w_##name(void);
+WORKLOADS(DECLARE_WORKLOAD)
+#undef DECLARE_WORKLOAD
 
 #endif
