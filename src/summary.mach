@@ -1,4 +1,4 @@
-# summary.md: the charts' numbers and every run's full table, as plain markdown
+# summary.md: each tier's geomeans and every run's full table, as plain markdown
 
 use std.collections.vector.Vector;
 use std.types.bool.bool;
@@ -7,11 +7,11 @@ use std.types.bool.true;
 use std.types.option.opt;
 use std.types.size.usize;
 use std.types.string.str;
+use std.types.string.str_compare;
 
 use an: driver.analysis;
 use driver.analysis.Row;
 use driver.analysis.View;
-use driver.chart;
 use driver.record;
 use driver.record.Column;
 use driver.record.Results;
@@ -38,6 +38,36 @@ fun cell(s: str) str {
     ret t.text(b);
 }
 
+# the languages compared with the baseline, subject first, then the rest by name
+fun languages(r: *Results) Vector[*Column] {
+    var out: Vector[*Column] = t.list[*Column]();
+    var i:   usize           = 0;
+    for (i < t.len[*Column](?r.cols)) {
+        val c: *Column = t.at[*Column](?r.cols, i)[0];
+        i = i + 1;
+        if (record.is_baseline(c)) { cnt; }
+        var seen: bool  = false;
+        var j:    usize = 0;
+        for (j < t.len[*Column](?out)) {
+            if (t.eq(t.at[*Column](?out, j)[0].lang, c.lang)) { seen = true; }
+            j = j + 1;
+        }
+        if (seen) { cnt; }
+        var k: usize = t.len[*Column](?out);
+        t.push[*Column](?out, c);
+        for (k > 0) {
+            val y:       *Column = t.at[*Column](?out, k - 1)[0];
+            val c_first: bool    = t.eq(c.role, "subject");
+            val y_first: bool    = t.eq(y.role, "subject");
+            if (y_first || (!c_first && str_compare(y.lang, c.lang) <= 0)) { brk; }
+            t.at[*Column](?out, k)[0]     = y;
+            t.at[*Column](?out, k - 1)[0] = c;
+            k                             = k - 1;
+        }
+    }
+    ret out;
+}
+
 fun mean_cell(s: an.Summary) str {
     if (s.n == 0)      { ret "-"; }
     if (s.n < s.total) { ret t.f("{} ({} of {})", t.ratio(s.value), s.n, s.total); }
@@ -45,7 +75,7 @@ fun mean_cell(s: an.Summary) str {
 }
 
 fun tier_table(b: *t.Buf, r: *Results, views: *Vector[*View], tier: str) {
-    var langs:  Vector[*Column] = chart.languages(r);
+    var langs:  Vector[*Column] = languages(r);
     var groups: Vector[str]     = t.list[str]();
     var i:      usize           = 0;
     for (i < t.len[*View](views)) {
@@ -64,7 +94,7 @@ fun tier_table(b: *t.Buf, r: *Results, views: *Vector[*View], tier: str) {
         }
         i = i + 1;
     }
-    # a tier of one group has no separate total, as in the charts
+    # a tier of one group has no separate total
     var extra: usize = 1;
     if (t.len[str](?groups) == 1) { extra = 0; }
     t.put(b, "| run |");

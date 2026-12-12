@@ -36,9 +36,5 @@ between records with the same `run`.
 `mach run . -- render <results.json>... --out <dir>` writes:
 
 - `results.json`: every input merged.
-- `summary.svg`: the workload geomean of each language against C, per run and
-  per workload group.
-- `codegen.svg`: the same for the codegen tier.
-- `group-<name>.svg`: each kernel of one group, with a dot per run and language
-  and the median across runs.
-- `summary.md`: the charts' numbers, and every run's full table.
+- `summary.md`: each tier's geomean of each language against C, per run and
+  per group, and every run's full table.

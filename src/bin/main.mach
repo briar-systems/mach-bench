@@ -1,5 +1,5 @@
 # mach-bench: build every language under lang/, run them interleaved, and
-# report the results as a table or as JSON; or render results files as charts
+# report the results as a table or as JSON, or merge results files into results.json and summary.md
 
 use std_args: std.args;
 use std.args.help;
@@ -20,7 +20,6 @@ use std.types.string.str;
 
 use an: driver.analysis;
 use driver.build;
-use driver.chart;
 use driver.host;
 use driver.lang;
 use driver.lang.Choice;
@@ -51,7 +50,7 @@ val SET:     std_args.Flag = std_args.Flag{long: "set", value: "lang.option=valu
 val HOST:    std_args.Flag = std_args.Flag{long: "host", value: "label", help: "the host's name in results (default the host target, as linux-x86_64)"};
 val CPU:     std_args.Flag = std_args.Flag{long: "cpu", value: "name", help: "the processor's name, recorded with the results"};
 val HELP:    std_args.Flag = std_args.Flag{long: "help", short: 'h', help: "show this message"};
-val OUT:     std_args.Flag = std_args.Flag{long: "out", value: "dir", help: "where the charts, results.json and summary.md go (default out/results)"};
+val OUT:     std_args.Flag = std_args.Flag{long: "out", value: "dir", help: "where results.json and summary.md go (default out/results)"};
 
 val RUN_FLAGS_N: usize                       = 15;
 val RUN_FLAGS:   [RUN_FLAGS_N]*std_args.Flag = [RUN_FLAGS_N]*std_args.Flag{?REPS, ?ROUNDS, ?FILTER, ?ISA, ?NATIVE, ?FAST, ?ASM, ?CHECK, ?REPORT, ?LANG, ?VARIANT, ?SET, ?HOST, ?CPU, ?HELP};
@@ -61,7 +60,7 @@ val RENDER_FLAGS:   [RENDER_FLAGS_N]*std_args.Flag = [RENDER_FLAGS_N]*std_args.F
 
 val RENDER: std_args.Command = std_args.Command{
     name:        "render", aliases: Slice[str]{data: nil, size: 0},
-    help:        "merge results files and draw them: results.json, summary.svg (workload), codegen.svg, a chart per group, and summary.md",
+    help:        "merge results files into results.json and summary.md",
     usage:       "<results.json>...",
     flags:       Slice[*std_args.Flag]{data: ?RENDER_FLAGS[0], size: RENDER_FLAGS_N},
     commands:    Slice[*std_args.Command]{data: nil, size: 0},
@@ -263,15 +262,6 @@ fun render(line: *std_args.Parsed) i64 {
     if (std_args.given(line, ?OUT)) { out = std_args.value(line, ?OUT); }
     proc.mkdir(out);
     proc.write(proc.join(out, "results.json"), report.write(?results));
-    proc.write(proc.join(out, "summary.svg"), chart.grid(?results, "workload", "workload"));
-    proc.write(proc.join(out, "codegen.svg"), chart.grid(?results, "codegen", "codegen"));
-    var groups: Vector[str] = chart.all_groups(?results);
-    var g:      usize       = 0;
-    for (g < t.len[str](?groups)) {
-        val name: str = t.at[str](?groups, g)[0];
-        proc.write(proc.join(out, chart.slug(name)), chart.kernels(?results, name));
-        g = g + 1;
-    }
     proc.write(proc.join(out, "summary.md"), summary.render(?results));
     print.eprintlnf("mach-bench: rendered {} runs into {}", t.len[*Run](?results.runs), out);
     ret 0;

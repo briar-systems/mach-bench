@@ -1,24 +1,19 @@
 # mach-bench
 
-![mach against C on the workload kernels, per host, from the latest release](https://github.com/briar-systems/mach-bench/releases/latest/download/summary.svg)
-
 How fast is [Mach](https://github.com/briar-systems/mach)? mach-bench runs the
 same kernels in Mach and in C on the same data at the same instruction-set
 level, and reports Mach's time as a ratio against C's. Lower is faster, and
 1.00x is parity.
 
-Every release runs the suite on each primary GitHub-hosted runner and publishes
-the results as release assets, never binaries:
+Every release runs the suite on each primary GitHub-hosted runner. The
+headline is the workload tier, each language's own way of doing the job at its
+standard release settings. The codegen tier holds the same statements in every
+language. The latest results are at
+[machlang.org/performance](https://machlang.org/performance), and each release
+attaches them, never binaries:
 
-- `summary.svg`: the chart above, drawn from the workload kernels, which are
-  each language's own way of doing the job at its standard release settings.
-- `codegen.svg`: the codegen kernels, which are the same statements in every
-  language.
-- `group-*.svg`: every kernel of one group, one dot per host.
-- `results.json` and `summary.md`: every number behind the charts.
-
-The results also appear on the site at
-[/performance](https://machlang.org/performance).
+- `results.json`: every record of every run.
+- `summary.md`: each tier's geomeans per host, and every run's full table.
 
 ## Running it
 
@@ -51,7 +46,7 @@ dependencies of the Mach kernels.
 | `--host <label>`, `--cpu <name>` | describe the host in the results |
 
 `CC` and `MACH` name the compilers. `mach run . -- render <results.json>...`
-draws results files as the release's charts.
+merges results files into a release's `results.json` and `summary.md`.
 
 ## More
 

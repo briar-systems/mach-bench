@@ -1,5 +1,5 @@
 # one run's records arranged as a grid of kernels by columns, and the ratios
-# and geometric means the table and the charts draw from it
+# and geometric means the table and summary.md take from it
 #
 # a ratio is a column's time over another column's time for one kernel, so
 # lower is faster and 1.0 is parity. ratios are only taken inside one run.
@@ -292,7 +292,7 @@ pub fun groups(v: *View, tier: str) Vector[str] {
     ret out;
 }
 
-# the columns a chart draws for a run: every non-baseline column, in order
+# the columns compared in a run: every non-baseline column, in order
 pub fun others(v: *View) Vector[usize] {
     var out: Vector[usize] = t.list[usize]();
     var i:   usize         = 0;

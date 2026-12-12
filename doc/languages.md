@@ -24,11 +24,10 @@ rather than a flag. Every axis below admits it.
 Every kernel belongs to one tier.
 
 - **`workload`**: each language's own way of doing the job, at its standard
-  release settings with its safety defaults on. This is the headline number,
-  and the summary chart is drawn from it.
+  release settings with its safety defaults on. This is the headline number.
 - **`codegen`**: the same statements in every language, with checks off where
-  the language allows. It measures code generation distance and gets its own
-  chart.
+  the language allows. It measures code generation distance and is
+  reported apart from the headline.
 
 A language that cannot express a codegen kernel as the same statements
 declares it absent. That is a valid result, not a failure.
@@ -82,7 +81,7 @@ manifest may hold placeholders (see below).
 | key | meaning |
 | --- | --- |
 | `title` | the display name (default: the directory name) |
-| `role` | `baseline`, `subject` or `peer` (default `peer`). Exactly one language is the baseline, and every ratio is against it. At most one is the subject, which the table's bar follows and which charts color first |
+| `role` | `baseline`, `subject` or `peer` (default `peer`). Exactly one language is the baseline, and every ratio is against it. At most one is the subject, which the table's bar follows and summary.md lists first |
 | `absent` | kernels the language declares it cannot express, by name |
 
 ### `[compiler]`
