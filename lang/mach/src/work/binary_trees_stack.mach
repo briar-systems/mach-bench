@@ -1,0 +1,83 @@
+# binary_trees_stack: binary_trees with every node bumped off std's stack
+# allocator, a mark taken before each tree and released after its check.
+# lang/c/work/binary_trees_stack.c is the C program
+
+use A: std.allocator;
+use std.allocator.stack;
+use std.types.error.err;
+use std.types.result.res;
+use std.types.size.usize;
+
+val BT_MIN_DEPTH: i64 = 4;
+val BT_MAX_DEPTH: i64 = 12;
+
+# enough for the stretch tree, or the long-lived tree under the deepest short one
+val POOL_NODES: usize = 1 << (BT_MAX_DEPTH + 2);
+
+# a node; a leaf has neither child
+rec Node {
+    left:  *Node;
+    right: *Node;
+}
+
+# nothing to draw
+pub fun init() {}
+
+fun build(s: *stack.Stack, depth: i64) res[*Node, A.Error] {
+    val got: res[*Node, A.Error] = stack.allocate[Node](s, 1);
+    if (sel got.err) { ret got; }
+    val n: *Node = got.ok;
+    n.left  = nil;
+    n.right = nil;
+    if (depth > 0) {
+        val left: res[*Node, A.Error] = build(s, depth - 1);
+        if (sel left.err) { ret left; }
+        val right: res[*Node, A.Error] = build(s, depth - 1);
+        if (sel right.err) { ret right; }
+        n.left  = left.ok;
+        n.right = right.ok;
+    }
+    ret res[*Node, A.Error].ok{n};
+}
+
+fun check(n: *Node) i64 {
+    if (n.left == nil) { ret 1; }
+    ret 1 + check(n.left) + check(n.right);
+}
+
+fun once(s: *stack.Stack, depth: i64) i64 {
+    val m:     stack.Mark          = stack.mark(s);
+    val t:     res[*Node, A.Error] = build(s, depth);
+    var count: i64                 = -1;
+    if (sel t.ok) { count = check(t.ok); }
+    stack.release(s, m);
+    ret count;
+}
+
+# the whole program
+pub fun run() f64 {
+    var s:     stack.Stack;
+    val begun: err[A.Error] = stack.init(?s, POOL_NODES * $size_of(Node));
+    if (sel begun.err) { ret -1.0; }
+    var total:      i64                 = once(?s, BT_MAX_DEPTH + 1);
+    val long_lived: res[*Node, A.Error] = build(?s, BT_MAX_DEPTH);
+    if (sel long_lived.err) {
+        stack.dnit(?s);
+        ret -1.0;
+    }
+    var depth: i64 = BT_MIN_DEPTH;
+    for (depth <= BT_MAX_DEPTH) {
+        val iterations: i64 = 1 << (BT_MAX_DEPTH - depth + BT_MIN_DEPTH);
+        var sum:        i64 = 0;
+        var i:          i64 = 0;
+        for (i < iterations) {
+            sum = sum + once(?s, depth);
+            i   = i + 1;
+        }
+        total = total + sum * depth;
+        depth = depth + 2;
+    }
+    total = total + check(long_lived.ok);
+    stack.dnit(?s);
+    ret total::f64;
+}

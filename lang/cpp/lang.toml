@@ -33,7 +33,7 @@ run = [
     ["{compiler}", "-std=c++20", "-DNDEBUG", "-Wall", "-Wextra", "-falign-functions=64", "{level.args}", "{variant.flags}", "-c", "{src}/bench.cpp", "-o", "{work}/bench.o"],
     ["{compiler}", "-std=c++20", "-DNDEBUG", "-Wall", "-Wextra", "-fno-math-errno", "{level.args}", "{variant.flags}",
         "{src}/work/json_parse.cpp", "{src}/work/regex_match.cpp", "{src}/work/word_freq.cpp", "{src}/work/text_format.cpp",
-        "{src}/work/lz_compress.cpp", "{src}/work/hash_map.cpp", "{src}/work/sort_records.cpp", "{src}/work/binary_trees.cpp",
+        "{src}/work/lz_compress.cpp", "{src}/work/hash_map.cpp", "{src}/work/sort_records.cpp", "{src}/work/binary_trees.cpp", "{src}/work/binary_trees_stack.cpp",
         "{src}/work/bytecode_vm.cpp", "{src}/work/nbody.cpp", "{src}/work/ray_trace.cpp", "{src}/work/matrix_lu.cpp",
         "{work}/kernels.o", "{work}/bench.o", "-o", "{work}/bench{exe}"],
 ]

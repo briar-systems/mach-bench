@@ -3,6 +3,7 @@
 //! see doc/kernels.md
 
 pub mod binary_trees;
+pub mod binary_trees_stack;
 pub mod bytecode_vm;
 pub mod hash_map;
 pub mod json_parse;
@@ -32,6 +33,7 @@ pub fn init() {
     hash_map::init();
     sort_records::init();
     binary_trees::init();
+    binary_trees_stack::init();
     bytecode_vm::init();
     nbody::init();
     ray_trace::init();

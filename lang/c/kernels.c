@@ -571,6 +571,7 @@ const kernel kernels[] = {
     {"hash_map", w_hash_map, 1, 0.0, "systems", "workload"},
     {"sort_records", w_sort_records, 1, 0.0, "systems", "workload"},
     {"binary_trees", w_binary_trees, 1, 0.0, "systems", "workload"},
+    {"binary_trees_stack", w_binary_trees_stack, 1, 0.0, "systems", "workload"},
     {"bytecode_vm", w_bytecode_vm, 1, 0.0, "systems", "workload"},
     {"nbody", w_nbody, 2, 1e-9, "numeric", "workload"},
     {"ray_trace", w_ray_trace, 2, 1e-9, "numeric", "workload"},

@@ -23,7 +23,7 @@ run = [
     ["{compiler}", "-std=c11", "-Wall", "-Wextra", "-falign-functions=64", "{level.args}", "{variant.flags}", "-c", "{src}/bench.c", "-o", "{work}/bench.o"],
     ["{compiler}", "-std=c11", "-Wall", "-Wextra", "-fno-math-errno", "{level.args}", "{variant.flags}",
         "{src}/work/json_parse.c", "{src}/work/regex_match.c", "{src}/work/word_freq.c", "{src}/work/text_format.c",
-        "{src}/work/lz_compress.c", "{src}/work/hash_map.c", "{src}/work/sort_records.c", "{src}/work/binary_trees.c",
+        "{src}/work/lz_compress.c", "{src}/work/hash_map.c", "{src}/work/sort_records.c", "{src}/work/binary_trees.c", "{src}/work/binary_trees_stack.c",
         "{src}/work/bytecode_vm.c", "{src}/work/nbody.c", "{src}/work/ray_trace.c", "{src}/work/matrix_lu.c",
         "{work}/kernels.o", "{work}/bench.o", "-o", "{work}/bench{exe}"],
 ]

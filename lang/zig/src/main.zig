@@ -13,6 +13,7 @@ const lz_compress = @import("work/lz_compress.zig");
 const hash_map = @import("work/hash_map.zig");
 const sort_records = @import("work/sort_records.zig");
 const binary_trees = @import("work/binary_trees.zig");
+const binary_trees_stack = @import("work/binary_trees_stack.zig");
 const bytecode_vm = @import("work/bytecode_vm.zig");
 const nbody = @import("work/nbody.zig");
 const ray_trace = @import("work/ray_trace.zig");
@@ -29,6 +30,7 @@ const workloads = [_]Kernel{
     .{ .name = "hash_map", .run = hash_map.run, .iters = 1, .tol = 0, .group = "systems", .tier = "workload" },
     .{ .name = "sort_records", .run = sort_records.run, .iters = 1, .tol = 0, .group = "systems", .tier = "workload" },
     .{ .name = "binary_trees", .run = binary_trees.run, .iters = 1, .tol = 0, .group = "systems", .tier = "workload" },
+    .{ .name = "binary_trees_stack", .run = binary_trees_stack.run, .iters = 1, .tol = 0, .group = "systems", .tier = "workload" },
     .{ .name = "bytecode_vm", .run = bytecode_vm.run, .iters = 1, .tol = 0, .group = "systems", .tier = "workload" },
     .{ .name = "nbody", .run = nbody.run, .iters = 2, .tol = 1e-9, .group = "numeric", .tier = "workload" },
     .{ .name = "ray_trace", .run = ray_trace.run, .iters = 2, .tol = 1e-9, .group = "numeric", .tier = "workload" },
@@ -76,6 +78,7 @@ pub fn main(init: std.process.Init) !void {
     hash_map.init();
     sort_records.init();
     binary_trees.init();
+    binary_trees_stack.init();
     bytecode_vm.init();
     nbody.init();
     ray_trace.init();

@@ -16,10 +16,10 @@ group with its own geometric mean.
 Twelve programs, chosen to cover what programs spend their time on: parsing
 and scanning text, building and formatting output, hash tables, sorting,
 allocation-heavy data structures, interpreter dispatch, and floating-point
-numerics. Most have well-known reference implementations in C, Rust, Zig and Go
-(the benchmarks game's `nbody` and `binary-trees`, Kernighan and Pike's
-matcher, LZ4's fast mode), so a port can follow a shape its language's
-community already accepts as fair.
+numerics, and one region variant of them. Most have well-known reference
+implementations in C, Rust, Zig and Go (the benchmarks game's `nbody` and
+`binary-trees`, Kernighan and Pike's matcher, LZ4's fast mode), so a port can
+follow a shape its language's community already accepts as fair.
 
 The list was fixed, and each side's allocation discipline settled, before any
 ratio was read. No workload is tuned or dropped for its number.
@@ -41,6 +41,7 @@ ratio was read. No workload is tuned or dropped for its number.
 | `hash_map` | 40000 inserts, 80000 lookups at half hits, a third removed, the lookups again, the removed put back, a walk | its own open-addressing table | `Map[u64, u64]` |
 | `sort_records` | sort 20000 32-byte records by score descending, then name, then id | `qsort` | `sort_by` |
 | `binary_trees` | the benchmarks game's binary-trees at depth 12, one allocation a node | `malloc`, `free` | the std heap's `allocate`, `deallocate` |
+| `binary_trees_stack` | `binary_trees` with each tree in a region: a mark before it, one release after its check | a pool of nodes, a top index, a saved top | `std.allocator.stack`'s `allocate`, `mark`, `release` |
 | `bytecode_vm` | a stack-machine interpreter: a prime sieve below 30000, then Collatz step counts below 1000 | `switch` over an opcode byte | a `tag` instruction read with `sel` |
 
 **numeric**
@@ -68,6 +69,20 @@ which does the whole job and frees what it made.
 (`std.allocator.heap`), made once before the first kernel. C allocates with
 `malloc`. Both are the general-purpose allocator a program reaches for, so
 neither side gets an arena where the other has per-object allocation.
+
+`binary_trees_stack` is the one row where every language takes a region
+instead, so a region allocator is measured against the others like for like.
+Each tree is bumped off the region after a mark and freed by one release after
+its check, the long-lived tree staying underneath the short-lived ones. The
+region is made at the start of each run and given back at its end. A language
+uses its standard library's region where it has one: C++ a
+`std::pmr::monotonic_buffer_resource` (which has no mark, so the short-lived
+trees share one released after each check, and the long-lived tree has its
+own), Zig a `std.heap.FixedBufferAllocator` whose `end_index` is the mark.
+C, Rust, Go and Hare have none, so each writes the same pool: one block of
+nodes, a top index, and a mark that is a saved top (Rust links its nodes by
+index in a `Vec`, truncated to the mark). The row was added after the list was
+fixed, as the measurement of mach's stack allocator.
 
 **Where C is structurally different.** C's library has no hash table, so
 `hash_map` and `word_freq` carry the table a C programmer writes: open

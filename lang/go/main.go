@@ -62,6 +62,7 @@ var kernels = []kernel{
 	{"hash_map", work.HashMap, 1, 0, "systems", "workload"},
 	{"sort_records", work.SortRecords, 1, 0, "systems", "workload"},
 	{"binary_trees", work.BinaryTrees, 1, 0, "systems", "workload"},
+	{"binary_trees_stack", work.BinaryTreesStack, 1, 0, "systems", "workload"},
 	{"bytecode_vm", work.BytecodeVM, 1, 0, "systems", "workload"},
 	{"nbody", work.NBody, 2, 1e-9, "numeric", "workload"},
 	{"ray_trace", work.RayTrace, 2, 1e-9, "numeric", "workload"},

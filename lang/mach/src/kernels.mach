@@ -10,6 +10,7 @@ use std.types.string.str;
 use d: bench.data;
 use h: bench.harness;
 use bench.work.binary_trees;
+use bench.work.binary_trees_stack;
 use bench.work.bytecode_vm;
 use bench.work.hash_map;
 use bench.work.json_parse;
@@ -603,7 +604,7 @@ fun k_cb_platform() f64 {
 # the registry, in the same order as lang/c/kernels.c.
 # adding a kernel means bumping REGISTRY_LEN and adding the matching entry in
 # lang/c/kernels.c -- the two registries must stay name-for-name identical.
-pub val REGISTRY_LEN: i64 = 40;
+pub val REGISTRY_LEN: i64 = 41;
 
 val G_LOOPS:   str = "array loops";
 val G_GENERAL: str = "general codegen";
@@ -653,6 +654,7 @@ pub val REGISTRY: [REGISTRY_LEN]h.Kernel = [REGISTRY_LEN]h.Kernel{
     h.Kernel{name: "hash_map", fn: hash_map.run, iters: 1, tol: 0.0, group: G_SYSTEMS, tier: WORKLOAD},
     h.Kernel{name: "sort_records", fn: sort_records.run, iters: 1, tol: 0.0, group: G_SYSTEMS, tier: WORKLOAD},
     h.Kernel{name: "binary_trees", fn: binary_trees.run, iters: 1, tol: 0.0, group: G_SYSTEMS, tier: WORKLOAD},
+    h.Kernel{name: "binary_trees_stack", fn: binary_trees_stack.run, iters: 1, tol: 0.0, group: G_SYSTEMS, tier: WORKLOAD},
     h.Kernel{name: "bytecode_vm", fn: bytecode_vm.run, iters: 1, tol: 0.0, group: G_SYSTEMS, tier: WORKLOAD},
     h.Kernel{name: "nbody", fn: nbody.run, iters: 2, tol: 0.000000001, group: G_NUMERIC, tier: WORKLOAD},
     h.Kernel{name: "ray_trace", fn: ray_trace.run, iters: 2, tol: 0.000000001, group: G_NUMERIC, tier: WORKLOAD},
