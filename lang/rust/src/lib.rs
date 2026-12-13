@@ -74,6 +74,7 @@ pub static KERNELS: &[Kernel] = &[
     k("hash_map", w::hash_map::run, 1, 0.0, "systems", WL),
     k("sort_records", w::sort_records::run, 1, 0.0, "systems", WL),
     k("binary_trees", w::binary_trees::run, 1, 0.0, "systems", WL),
+    k("binary_trees_stack", w::binary_trees_stack::run, 1, 0.0, "systems", WL),
     k("bytecode_vm", w::bytecode_vm::run, 1, 0.0, "systems", WL),
     k("nbody", w::nbody::run, 2, 1e-9, "numeric", WL),
     k("ray_trace", w::ray_trace::run, 2, 1e-9, "numeric", WL),

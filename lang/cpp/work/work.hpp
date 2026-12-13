@@ -34,6 +34,7 @@ WORKLOAD(lz_compress)
 WORKLOAD(hash_map)
 WORKLOAD(sort_records)
 WORKLOAD(binary_trees)
+WORKLOAD(binary_trees_stack)
 WORKLOAD(bytecode_vm)
 WORKLOAD(nbody)
 WORKLOAD(ray_trace)
@@ -50,6 +51,7 @@ inline void init() {
     hash_map::init();
     sort_records::init();
     binary_trees::init();
+    binary_trees_stack::init();
     bytecode_vm::init();
     nbody::init();
     ray_trace::init();

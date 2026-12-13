@@ -102,17 +102,18 @@ extern const int kernel_count;
 // builds its own input from its own seed and a run that does the whole job.
 // see doc/kernels.md
 #define WORKLOADS(X) \
-    X(json_parse)    \
-    X(regex_match)   \
-    X(word_freq)     \
-    X(text_format)   \
-    X(lz_compress)   \
-    X(hash_map)      \
-    X(sort_records)  \
-    X(binary_trees)  \
-    X(bytecode_vm)   \
-    X(nbody)         \
-    X(ray_trace)     \
+    X(json_parse)         \
+    X(regex_match)        \
+    X(word_freq)          \
+    X(text_format)        \
+    X(lz_compress)        \
+    X(hash_map)           \
+    X(sort_records)       \
+    X(binary_trees)       \
+    X(binary_trees_stack) \
+    X(bytecode_vm)        \
+    X(nbody)              \
+    X(ray_trace)          \
     X(matrix_lu)
 
 #define DECLARE_WORKLOAD(name) \

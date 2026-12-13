@@ -13,6 +13,7 @@ use os;
 use strconv;
 use time;
 use work::binary_trees;
+use work::binary_trees_stack;
 use work::bytecode_vm;
 use work::hash_map;
 use work::json_parse;
@@ -80,6 +81,7 @@ const kernels: [_]kernel = [
 	kernel { name = "hash_map", run = &hash_map::run, iters = 1, tol = 0.0, group = "systems", tier = WL },
 	kernel { name = "sort_records", run = &sort_records::run, iters = 1, tol = 0.0, group = "systems", tier = WL },
 	kernel { name = "binary_trees", run = &binary_trees::run, iters = 1, tol = 0.0, group = "systems", tier = WL },
+	kernel { name = "binary_trees_stack", run = &binary_trees_stack::run, iters = 1, tol = 0.0, group = "systems", tier = WL },
 	kernel { name = "bytecode_vm", run = &bytecode_vm::run, iters = 1, tol = 0.0, group = "systems", tier = WL },
 	kernel { name = "nbody", run = &nbody::run, iters = 2, tol = 1.0e-9, group = "numeric", tier = WL },
 	kernel { name = "ray_trace", run = &ray_trace::run, iters = 2, tol = 1.0e-9, group = "numeric", tier = WL },
@@ -123,6 +125,7 @@ export fn main() void = {
 	hash_map::init();
 	sort_records::init();
 	binary_trees::init();
+	binary_trees_stack::init();
 	bytecode_vm::init();
 	nbody::init();
 	ray_trace::init();

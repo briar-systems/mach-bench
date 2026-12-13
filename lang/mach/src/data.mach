@@ -6,6 +6,7 @@
 # reported checksums directly comparable.
 
 use bench.work.binary_trees;
+use bench.work.binary_trees_stack;
 use bench.work.bytecode_vm;
 use bench.work.hash_map;
 use bench.work.json_parse;
@@ -217,6 +218,7 @@ pub fun init() {
     hash_map.init();
     sort_records.init();
     binary_trees.init();
+    binary_trees_stack.init();
     bytecode_vm.init();
     nbody.init();
     ray_trace.init();
