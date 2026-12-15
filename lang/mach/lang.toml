@@ -27,7 +27,10 @@ unless = "{src}/dep/std"
 run = [["{compiler}", "dep", "pull", "{src}"]]
 
 [build]
-run = [["{compiler}", "build", "{src}", "-t", "{level.target}", "-p", "{variant.profile}", "{asm.args}"]]
+run = [
+    ["{compiler}", "dep", "verify", "{src}"],
+    ["{compiler}", "build", "{src}", "-t", "{level.target}", "-p", "{variant.profile}", "{asm.args}"],
+]
 exe = "{src}/out/{level.target}/{variant.profile}/bin/bench{exe}"
 
 [asm]
@@ -40,8 +43,8 @@ out = "{src}/out/{level.target}/{variant.profile}/asm/bench/bench/kernels.masc"
 help = "build against std <version> instead of the pinned release"
 stage = ["mach.toml", "lang.toml", "src"]
 run = [
-    ["{compiler}", "project", "set", "{src}", "dep.std.version=={option.std}"],
-    ["{compiler}", "dep", "update", "{src}", "std"],
+    ["{compiler}", "dep", "remove", "{src}", "std"],
+    ["{compiler}", "dep", "add", "{src}", "std", "--git", "https://github.com/briar-systems/mach-std", "--range", "={option.std}"],
 ]
 
 # each level is a target of the host declared in mach.toml, whose `ext` names it

@@ -34,14 +34,15 @@ between records with the same `run`.
 
 ## Releases
 
-A release measures the newest mach release in `mach.toml`'s `mach` range and
-the newest std release in `lang/mach`'s `dep.std` range. Both are resolved when
-the run starts, by the installer and `mach dep update`, and are never
-committed: the pin in `lang/mach/mach.toml` is what a local run and CI build
-against, not what a release measures. Every host of one run measures the same
-two versions, and each mach record names them in `toolchain` and `components`.
+The installer and `mach dep update` resolve the latest compatible Mach and
+std releases from the root `mach.toml` when a release run starts. Every host
+uses the same pair. The driver stages a separate copy of the Mach kernels
+for the chosen std release, leaving the development pin in
+`lang/mach/mach.toml` intact. Local runs and ordinary CI use that pin by
+default. Each Mach record carries the compiler version in `toolchain` and
+the std version and commit in `components`.
 
-Two things start a run:
+Two events start a run.
 
 - A code release, a `v*` tag such as `v0.8.1` pushed for new kernels or
   languages, always runs and publishes on its own tag.

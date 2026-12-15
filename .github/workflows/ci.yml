@@ -283,15 +283,9 @@ jobs:
           fi
           echo "$RUNNER_TEMP/$name" >> "$GITHUB_PATH"
       - run: mach dep pull . && mach dep pull lang/mach && mach build . -p release
-      # the std release a benchmark measures, in place of lang/mach's pin
-      - if: inputs.std != ''
-        env:
-          STD: ${{ inputs.std }}
-        run: |
-          mach project set lang/mach "dep.std.version==$STD"
-          mach dep update lang/mach std
       - name: bench
         env:
+          STD: ${{ inputs.std }}
           RUNNER_LABEL: ${{ matrix.runner }}
         run: |
           # clang everywhere, and gcc where it is the platform compiler. named
@@ -311,6 +305,8 @@ jobs:
 
           langs=()
           for d in lang/*/; do langs+=(--lang "$(basename "$d")"); done
+
+          if [ -n "$STD" ]; then langs+=(--set "mach.std=$STD"); fi
 
           mkdir -p bench-out
           failed=
