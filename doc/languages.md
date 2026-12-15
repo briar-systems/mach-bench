@@ -138,6 +138,11 @@ What the timed region may contain:
   result into a sink it cannot prove unused, and the kernels sit in a separate
   compilation unit from the timing loop wherever the language allows.
 
+Each binary must report the same nonempty set of kernels once per round.
+The iteration count, group, tier, tolerance and checksum must repeat exactly.
+Checksums and tolerances must be finite. Tolerance applies only between
+implementations. The driver rejects inconsistent runs before publishing times.
+
 ## The manifest
 
 `lang/<name>/lang.toml` is TOML. Commands are arrays of arguments run directly,

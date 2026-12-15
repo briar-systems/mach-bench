@@ -1,15 +1,4 @@
-# running the built binaries interleaved and reading what they report
-#
-# every binary speaks the result protocol (doc/languages.md): given the
-# repetition count as its one argument, it writes one line per kernel,
-#
-#     <name>\t<best_ns>\t<iters>\t<checksum>\t<tol>\t<group>\t<tier>
-#
-# the binaries run round-robin rather than each to completion in turn.
-# background load drifts over a run, and a block-sequential schedule charges
-# that drift to whichever binary happened to be running, corrupting the ratios
-# and not just the absolute times. round-robin exposes every binary to the same
-# conditions, and the time kept is the fastest across rounds.
+# measure binaries round-robin and validate every round before comparing times
 
 use std.collections.vector.Vector;
 use std.text.parse;
@@ -34,6 +23,7 @@ use t: driver.text;
 
 # one kernel's observations from one binary across rounds
 rec Seen {
+    round:    i64;
     kernel:   str;
     group:    str;
     tier:     str;
@@ -49,8 +39,10 @@ fun field(line: str, start: usize, end: usize) str {
 }
 
 fun number(v: *Variant, s: str) f64 {
-    val got: res[f64, parse.ParseError] = parse.parse_f64(s);
+    val got: res[f64, parse.ParseError] = parse.parse_f64_exact(s);
     if (sel got.err) { t.die(t.f("{} {} wrote \"{}\" where a number belongs", v.lang.name, v.id, s)); }
+    val exponent: u64 = (got.ok:~u64 >> 52) & 0x7ff;
+    if (exponent == 0x7ff) { t.die(t.f("{} {} wrote a non-finite number", v.lang.name, v.id)); }
     ret got.ok;
 }
 
@@ -61,20 +53,28 @@ fun integer(v: *Variant, s: str) i64 {
 }
 
 # fold one round's output into what a binary has reported so far
-fun absorb(v: *Variant, text: str, seen: *Vector[Seen]) {
+fun absorb(v: *Variant, text: str, round: i64, seen: *Vector[Seen]) {
     var i: usize = 0;
     for (text[i] != 0) {
         var j: usize = i;
         for (text[j] != 0 && text[j] != '\n') { j = j + 1; }
         var end: usize = j;
         if (end > i && text[end - 1] == '\r') { end = end - 1; }
-        if (end > i)                          { line(v, field(text, i, end), seen); }
+        if (end > i)                          { line(v, field(text, i, end), round, seen); }
         i = j;
         if (text[i] == '\n') { i = i + 1; }
     }
+
+    if (seen.len == 0) { t.die(t.f("{} {} reported no kernels", v.lang.name, v.id)); }
+    i = 0;
+    for (i < seen.len) {
+        val e: *Seen = ?seen.data[i];
+        if (e.round != round) { t.die(t.f("{} {} omitted {} in round {}", v.lang.name, v.id, e.kernel, round)); }
+        i = i + 1;
+    }
 }
 
-fun line(v: *Variant, l: str, seen: *Vector[Seen]) {
+fun line(v: *Variant, l: str, round: i64, seen: *Vector[Seen]) {
     var parts: Vector[str] = t.list[str]();
     var i:     usize       = 0;
     var s:     usize       = 0;
@@ -93,27 +93,38 @@ fun line(v: *Variant, l: str, seen: *Vector[Seen]) {
     val ns: i64 = integer(v, t.at[str](?parts, 1)[0]);
     # a repetition the clock could not see is a harness whose clock is too coarse
     if (ns < 1) { t.die(t.f("{} {} reports {} ns for {}: its clock cannot resolve a repetition", v.lang.name, v.id, ns, name)); }
-    val per: f64   = ns::f64 / iters::f64;
-    var k:   usize = 0;
-    for (k < t.len[Seen](seen)) {
-        val e: *Seen = t.at[Seen](seen, k);
-        if (t.eq(e.kernel, name)) {
-            if (per < e.best)  { e.best = per; }
-            if (per > e.worst) { e.worst = per; }
-            e.checksum = number(v, t.at[str](?parts, 3)[0]);
-            ret;
-        }
-        k = k + 1;
+    val per:      f64 = ns::f64 / iters::f64;
+    val checksum: f64 = number(v, parts.data[3]);
+    val tol:      f64 = number(v, parts.data[4]);
+    val group:    str = parts.data[5];
+    val tier:     str = parts.data[6];
+    if (tol < 0.0 || name[0] == 0 || group[0] == 0 || (!t.eq(tier, "codegen") && !t.eq(tier, "workload"))) {
+        t.die(t.f("{} {} wrote invalid kernel metadata in round {}: {}", v.lang.name, v.id, round, l));
     }
+
+    # tolerance applies between implementations. one binary must repeat its result
+    var k: usize = 0;
+    for (k < seen.len) {
+        val e: *Seen = ?seen.data[k];
+        k = k + 1;
+        if (!t.eq(e.kernel, name)) { cnt; }
+        if (e.round == round)      { t.die(t.f("{} {} repeated {} in round {}", v.lang.name, v.id, name, round)); }
+        if (e.iters != iters || e.tol != tol || !t.eq(e.group, group) || !t.eq(e.tier, tier)) {
+            t.die(t.f("{} {} changed metadata for {} in round {}", v.lang.name, v.id, name, round));
+        }
+        if (e.checksum != checksum) {
+            t.die(t.f("{} {} changed checksum for {} in round {} from {} to {}", v.lang.name, v.id, name, round, e.checksum, checksum));
+        }
+        e.round = round;
+        if (per < e.best)  { e.best = per; }
+        if (per > e.worst) { e.worst = per; }
+        ret;
+    }
+
+    if (round != 1) { t.die(t.f("{} {} added {} in round {}", v.lang.name, v.id, name, round)); }
     t.push[Seen](seen, Seen{
-        kernel:   name,
-        group:    t.at[str](?parts, 5)[0],
-        tier:     t.at[str](?parts, 6)[0],
-        iters:    iters,
-        tol:      number(v, t.at[str](?parts, 4)[0]),
-        checksum: number(v, t.at[str](?parts, 3)[0]),
-        best:     per,
-        worst:    per,
+        round: round, kernel: name, group: group, tier: tier,
+        iters: iters, tol: tol, checksum: checksum, best: per, worst: per,
     });
 }
 
@@ -156,7 +167,7 @@ pub fun measure(langs: *Vector[*Lang], run: *Run, out: str, into: *Results) {
             t.push[str](?argv, t.f("{}", run.reps));
             val code: i64 = proc.run_to(?argv, ?none, file);
             if (code != 0) { t.die(t.f("{} exited with {}", proc.show(?argv), code)); }
-            absorb(v, proc.read(file), t.at[Vector[Seen]](?seen, k));
+            absorb(v, proc.read(file), rd, t.at[Vector[Seen]](?seen, k));
             k = k + 1;
         }
         rd = rd + 1;

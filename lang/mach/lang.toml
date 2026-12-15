@@ -17,6 +17,10 @@ toolchain = "mach {version}"
 file = "{src}/dep/std/mach.toml"
 key = "project.version"
 
+[component.std_pin]
+file = "{src}/mach.toml"
+key = "dep.std.pin"
+
 # a fresh clone has no dep/; pull it before the first build
 [prepare]
 unless = "{src}/dep/std"
