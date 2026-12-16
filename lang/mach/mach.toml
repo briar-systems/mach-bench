@@ -96,5 +96,5 @@ relax = ["float-reassoc"]
 
 [dep.std]
 git = "https://github.com/briar-systems/mach-std"
-ref = "commit/6563f3dd50c211d23ca645cf3680b6d139748fec"
-pin = "6563f3dd50c211d23ca645cf3680b6d139748fec"
+version = "^10.18.2"
+pin = "0c4034cd064d936eb6ae7eefaaaa48de162a3130"
