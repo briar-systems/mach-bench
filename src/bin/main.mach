@@ -46,7 +46,7 @@ val CHECK:   std_args.Flag = std_args.Flag{long: "check", help: "exit 1 when a c
 val REPORT:  std_args.Flag = std_args.Flag{long: "report", value: "human|json", help: "print the table (default) or the results as JSON"};
 val LANG:    std_args.Flag = std_args.Flag{long: "lang", value: "name", repeat: true, help: "run only the named languages (repeatable); the baseline is always needed"};
 val VARIANT: std_args.Flag = std_args.Flag{long: "variant", value: "lang.id", repeat: true, help: "run the named variants of a language in place of its defaults (repeatable)"};
-val SET:     std_args.Flag = std_args.Flag{long: "set", value: "lang.option=value", repeat: true, help: "set a language option, as mach.std=10.9.0 (repeatable)"};
+val SET:     std_args.Flag = std_args.Flag{long: "set", value: "lang.option=value", repeat: true, help: "set a language option, as mach.std=11.0.0 (repeatable)"};
 val HOST:    std_args.Flag = std_args.Flag{long: "host", value: "label", help: "the host's name in results (default the host target, as linux-x86_64)"};
 val CPU:     std_args.Flag = std_args.Flag{long: "cpu", value: "name", help: "the processor's name, recorded with the results"};
 val HELP:    std_args.Flag = std_args.Flag{long: "help", short: 'h', help: "show this message"};

@@ -84,7 +84,7 @@ pub fun run() f64 {
     var it:   map.Iter = map.iter[u64, u64](?m);
     var e:    map.Entry[u64, u64];
     for (map.next[u64, u64](?m, ?it, ?e)) { left = left + (@e.value)::i64; }
-    total = total + map.length[u64, u64](m)::i64 * 11 + left * 13;
+    total = total + map.length[u64, u64](?m)::i64 * 11 + left * 13;
     map.dnit[u64, u64](?m);
     ret total::f64;
 }

@@ -164,13 +164,15 @@ fun find_col(into: *Results, run: *Run, lang: str, variant: str) *Column {
 # read a results file and add its records to `into`; a run already present is
 # refused, since two files holding one run would double its records
 pub fun read(path: str, into: *Results) {
-    val src:    str                         = proc_read(path);
-    val parsed: res[value.Value, JsonError] = parse.parse(src, str_len(src), ?t.a);
+    val src:    str                            = proc_read(path);
+    val parsed: res[value.Document, JsonError] = parse.parse(src, str_len(src), ?t.a);
     if (sel parsed.err) { t.die(t.f("{} is not valid JSON", path)); }
-    var doc:    value.Value = parsed.ok;
-    val schema: f64         = number(path, ?doc, "schema");
+    # the tree lives as long as the driver, whose results point into it
+    var tree:   value.Document = parsed.ok;
+    val doc:    *value.Value   = value.document_root(?tree);
+    val schema: f64            = number(path, doc, "schema");
     if (schema != record.SCHEMA::f64) { t.die(t.f("{} is schema {}, and this driver reads schema {}", path, schema::i64, record.SCHEMA)); }
-    val list: *value.Value = member(?doc, "records");
+    val list: *value.Value = member(doc, "records");
     if (list == nil || !value.value_is_array(list)) { t.die(t.f("{} has no records array", path)); }
     var fresh: Vector[*Run] = t.list[*Run]();
     var i:     usize        = 0;

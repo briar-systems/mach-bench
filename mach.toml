@@ -1,6 +1,6 @@
 [project]
 id = "driver"
-version = "0.9.0"
+version = "0.10.0"
 mach = "^8"
 src = "src"
 work = "out/{target.name}/{profile.name}"
@@ -54,20 +54,20 @@ simd = "scalarize"
 
 [dep.std]
 git = "https://github.com/briar-systems/mach-std"
-version = "^10.13.0"
-pin = "7f58f78f7c4b2c7f563fdbab4fa0f90f62292e55"
+version = "^11.0.0"
+pin = "e0f0c11ebc45d0d873631be79ccfefc2a09d21bf"
 
 [dep.json]
 git = "https://github.com/briar-systems/mach-json"
-version = "^0.2.0"
-pin = "86c354ddd1399e4aa27b6525c61a42b05041105f"
+version = "^0.5.0"
+pin = "06c6205c680a0edf0b1515aef97b3260d2f4ac62"
 
 [dep.toml]
 git = "https://github.com/briar-systems/mach-toml"
-version = "^0.1.2"
-pin = "72add30933391e6b4392577661c3c698781e8e21"
+version = "^0.2.0"
+pin = "d87fa232990220ab5e2e53bee523dcf8f2b30d1c"
 
 [dep.math]
 git = "https://github.com/briar-systems/mach-math"
-version = "^0.1.2"
-pin = "61815730c31752e7ffc3b08d1c407334ab3c8d4c"
+version = "^0.3.0"
+pin = "1ca9d92f9d66c5a336a110110b0887d437ea929f"
