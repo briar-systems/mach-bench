@@ -7,15 +7,14 @@ use A: std.allocator;
 use std.collections.map;
 use std.collections.map.Map;
 use std.collections.sort;
+use std.text.string.str_dup;
 use std.text.string.str_free;
 use std.types.bool.bool;
 use std.types.option.opt;
 use std.types.result.res;
 use std.types.size.usize;
-use std.types.string.StrError;
 use std.types.string.str;
 use std.types.string.str_compare;
-use std.types.string.str_copy;
 use std.types.string.str_len;
 
 use c: bench.work.common;
@@ -130,7 +129,7 @@ pub fun run() f64 {
             @seen.some = @seen.some + 1;
             cnt;
         }
-        val copied: res[str, StrError] = str_copy(?c.alloc, key);
+        val copied: res[str, A.Error] = str_dup(?c.alloc, key);
         if (sel copied.err) {
             release(?counts);
             ret -1.0;
@@ -143,7 +142,7 @@ pub fun run() f64 {
         }
     }
 
-    val n:   usize                = map.length[str, i64](counts);
+    val n:   usize                = map.length[str, i64](?counts);
     val got: res[*Count, A.Error] = A.allocate[Count](?c.alloc, n);
     if (sel got.err) {
         release(?counts);

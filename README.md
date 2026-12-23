@@ -49,7 +49,7 @@ dependencies of the Mach kernels.
 | `--report json` | print the results as JSON records ([doc/results.md](doc/results.md)) instead of the table |
 | `--lang <name>` | run only the named languages; C, the baseline, is always needed |
 | `--variant <lang>.<id>` | run a language's named variants in place of its defaults, as `mach.reassoc` |
-| `--set <lang>.<option>=<value>` | set a language option, as `mach.std=10.9.0` to build against another std release |
+| `--set <lang>.<option>=<value>` | set a language option, as `mach.std=11.0.0` to build against another std release |
 | `--host <label>`, `--cpu <name>` | describe the host in the results |
 
 `CC`, `CXX`, `MACH`, `RUSTC`, `ZIG` and `GO` name the compilers. `mach run . -- render <results.json>...`

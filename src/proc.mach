@@ -6,6 +6,7 @@ use std.collections.vector.Vector;
 use fs:       std.filesystem;
 use io_error: std.io.error;
 use std.io.handle;
+use std.io.stream;
 use std.process.env;
 use std.process.exec;
 use std.system.os;
@@ -104,19 +105,19 @@ pub fun run(args: *Vector[str], extra: *Vector[Var], out: usize, dir: Path) i64 
     if (dir != nil) { options.cwd = dir; }
     val program: str                         = t.at[str](args, 0)[0];
     val child:   res[exec.Child, exec.Error] = exec.spawn_with_options(program, argv_of(args), environment(extra), options);
-    if (sel child.err) { t.die(t.f("cannot start {}: {}", program, exec.error_message(child.err))); }
+    if (sel child.err) { t.die(t.f("cannot start {}: {}", program, exec.message(child.err))); }
     val status: res[exec.ExitStatus, exec.Error] = exec.wait(child.ok);
-    if (sel status.err)          { t.die(t.f("lost {}: {}", program, exec.error_message(status.err))); }
+    if (sel status.err)          { t.die(t.f("lost {}: {}", program, exec.message(status.err))); }
     if (!exec.exited(status.ok)) { ret -1; }
     ret exec.code(status.ok)::i64;
 }
 
 # run a command with its stdout written to a file, and give its exit code
 pub fun run_to(args: *Vector[str], extra: *Vector[Var], file: Path) i64 {
-    val made: res[fs.File, io_error.Error] = fs.create(file, 0o644);
+    val made: res[stream.File, io_error.Error] = fs.create(file, 0o644);
     if (sel made.err) { t.die(t.f("cannot create {}: {}", file, io_error.kind_name(made.err.kind))); }
-    var f: fs.File = made.ok;
-    fin { fs.close(?f); }
+    var f: stream.File = made.ok;
+    fin { stream.close(?f); }
     ret run(args, extra, f.handle.value, nil);
 }
 
