@@ -76,9 +76,9 @@ jobs:
           export MACH_INSTALL_DIR="$RUNNER_TEMP/mach"
           url="https://raw.githubusercontent.com/briar-systems/mach/main/dist"
           if [ "$RUNNER_OS" = Windows ]; then
-            pwsh -NoProfile -Command "irm $url/install.ps1 | iex"
+            pwsh -NoProfile -Command "irm -MaximumRetryCount 5 -RetryIntervalSec 5 $url/install.ps1 | iex"
           else
-            curl -fsSL "$url/install.sh" | sh
+            curl -fsSL --retry 5 "$url/install.sh" | sh
           fi
           echo "$MACH_INSTALL_DIR" >> "$GITHUB_PATH"
       - uses: actions/setup-go@v6
@@ -107,9 +107,9 @@ jobs:
           cd "$src"
           # c9x.me refuses the larger tls 1.3 hello a post-quantum key share makes,
           # and the checksum below is what vouches for the file
-          curl -fsSL --tls-max 1.2 -o qbe.tar.xz "https://c9x.me/compile/release/qbe-$QBE_VERSION.tar.xz"
-          curl -fsSLo harec.tar.gz "https://git.sr.ht/~sircmpwn/harec/archive/$HAREC_VERSION.tar.gz"
-          curl -fsSLo hare.tar.gz "https://git.sr.ht/~sircmpwn/hare/archive/$HARE_VERSION.tar.gz"
+          curl -fsSL --retry 5 --retry-all-errors --tls-max 1.2 -o qbe.tar.xz "https://c9x.me/compile/release/qbe-$QBE_VERSION.tar.xz"
+          curl -fsSL --retry 5 --retry-all-errors -o harec.tar.gz "https://git.sr.ht/~sircmpwn/harec/archive/$HAREC_VERSION.tar.gz"
+          curl -fsSL --retry 5 --retry-all-errors -o hare.tar.gz "https://git.sr.ht/~sircmpwn/hare/archive/$HARE_VERSION.tar.gz"
           sha256sum -c - <<'SUMS'
           d587905d620dc5e1d2bfa7c2cc642b9b837aa89a3188c6e37b53d756cf66e320  qbe.tar.xz
           524473dd26b27dd9b0ce895d4658d3969ffd646ae7fbc0164b36d6cbe5b5a94e  harec.tar.gz
@@ -130,10 +130,10 @@ jobs:
             if [ "$RUNNER_OS" = Windows ]; then
               host=x86_64-pc-windows-msvc
               [ "$RUNNER_ARCH" = ARM64 ] && host=aarch64-pc-windows-msvc
-              curl -fsSLo "$RUNNER_TEMP/rustup-init.exe" "https://static.rust-lang.org/rustup/dist/$host/rustup-init.exe"
+              curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/rustup-init.exe" "https://static.rust-lang.org/rustup/dist/$host/rustup-init.exe"
               "$RUNNER_TEMP/rustup-init.exe" -y --profile minimal --default-toolchain none
             else
-              curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+              curl -fsSL --retry 5 https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
             fi
             export PATH="$HOME/.cargo/bin:$PATH"
             echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
@@ -153,10 +153,12 @@ jobs:
           name="zig-$zig-$ZIG_VERSION"
           url="https://ziglang.org/download/$ZIG_VERSION/$name"
           if [ "$RUNNER_OS" = Windows ]; then
-            curl -fsSLo "$RUNNER_TEMP/$name.zip" "$url.zip"
+            curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/$name.zip" "$url.zip"
             pwsh -NoProfile -Command "Expand-Archive -Path '$RUNNER_TEMP/$name.zip' -DestinationPath '$RUNNER_TEMP'"
           else
-            curl -fsSL "$url.tar.xz" | tar -xJ -C "$RUNNER_TEMP"
+            # a file, as a pipe cannot take back what an interrupted try sent
+            curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/$name.tar.xz" "$url.tar.xz"
+            tar -xJf "$RUNNER_TEMP/$name.tar.xz" -C "$RUNNER_TEMP"
           fi
           echo "$RUNNER_TEMP/$name" >> "$GITHUB_PATH"
       - run: mach dep pull . && mach dep pull lang/mach
@@ -199,9 +201,9 @@ jobs:
           export MACH_INSTALL_DIR="$RUNNER_TEMP/mach"
           url="https://raw.githubusercontent.com/briar-systems/mach/main/dist"
           if [ "$RUNNER_OS" = Windows ]; then
-            pwsh -NoProfile -Command "irm $url/install.ps1 | iex"
+            pwsh -NoProfile -Command "irm -MaximumRetryCount 5 -RetryIntervalSec 5 $url/install.ps1 | iex"
           else
-            curl -fsSL "$url/install.sh" | sh
+            curl -fsSL --retry 5 "$url/install.sh" | sh
           fi
           echo "$MACH_INSTALL_DIR" >> "$GITHUB_PATH"
       - uses: actions/setup-go@v6
@@ -230,9 +232,9 @@ jobs:
           cd "$src"
           # c9x.me refuses the larger tls 1.3 hello a post-quantum key share makes,
           # and the checksum below is what vouches for the file
-          curl -fsSL --tls-max 1.2 -o qbe.tar.xz "https://c9x.me/compile/release/qbe-$QBE_VERSION.tar.xz"
-          curl -fsSLo harec.tar.gz "https://git.sr.ht/~sircmpwn/harec/archive/$HAREC_VERSION.tar.gz"
-          curl -fsSLo hare.tar.gz "https://git.sr.ht/~sircmpwn/hare/archive/$HARE_VERSION.tar.gz"
+          curl -fsSL --retry 5 --retry-all-errors --tls-max 1.2 -o qbe.tar.xz "https://c9x.me/compile/release/qbe-$QBE_VERSION.tar.xz"
+          curl -fsSL --retry 5 --retry-all-errors -o harec.tar.gz "https://git.sr.ht/~sircmpwn/harec/archive/$HAREC_VERSION.tar.gz"
+          curl -fsSL --retry 5 --retry-all-errors -o hare.tar.gz "https://git.sr.ht/~sircmpwn/hare/archive/$HARE_VERSION.tar.gz"
           sha256sum -c - <<'SUMS'
           d587905d620dc5e1d2bfa7c2cc642b9b837aa89a3188c6e37b53d756cf66e320  qbe.tar.xz
           524473dd26b27dd9b0ce895d4658d3969ffd646ae7fbc0164b36d6cbe5b5a94e  harec.tar.gz
@@ -253,10 +255,10 @@ jobs:
             if [ "$RUNNER_OS" = Windows ]; then
               host=x86_64-pc-windows-msvc
               [ "$RUNNER_ARCH" = ARM64 ] && host=aarch64-pc-windows-msvc
-              curl -fsSLo "$RUNNER_TEMP/rustup-init.exe" "https://static.rust-lang.org/rustup/dist/$host/rustup-init.exe"
+              curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/rustup-init.exe" "https://static.rust-lang.org/rustup/dist/$host/rustup-init.exe"
               "$RUNNER_TEMP/rustup-init.exe" -y --profile minimal --default-toolchain none
             else
-              curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+              curl -fsSL --retry 5 https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
             fi
             export PATH="$HOME/.cargo/bin:$PATH"
             echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
@@ -276,10 +278,12 @@ jobs:
           name="zig-$zig-$ZIG_VERSION"
           url="https://ziglang.org/download/$ZIG_VERSION/$name"
           if [ "$RUNNER_OS" = Windows ]; then
-            curl -fsSLo "$RUNNER_TEMP/$name.zip" "$url.zip"
+            curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/$name.zip" "$url.zip"
             pwsh -NoProfile -Command "Expand-Archive -Path '$RUNNER_TEMP/$name.zip' -DestinationPath '$RUNNER_TEMP'"
           else
-            curl -fsSL "$url.tar.xz" | tar -xJ -C "$RUNNER_TEMP"
+            # a file, as a pipe cannot take back what an interrupted try sent
+            curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/$name.tar.xz" "$url.tar.xz"
+            tar -xJf "$RUNNER_TEMP/$name.tar.xz" -C "$RUNNER_TEMP"
           fi
           echo "$RUNNER_TEMP/$name" >> "$GITHUB_PATH"
       - run: mach dep pull . && mach dep pull lang/mach && mach build . -p release
@@ -360,7 +364,7 @@ jobs:
           export MACH_VERSION="${MACH:-$(awk -F'"' '/^\[/{p=($0=="[project]")} p&&/^mach[ \t]*=/{print $2; exit}' mach.toml)}"
           [ -n "$MACH_VERSION" ] || { echo "::error::mach.toml has no [project].mach range"; exit 1; }
           export MACH_INSTALL_DIR="$RUNNER_TEMP/mach"
-          curl -fsSL "https://raw.githubusercontent.com/briar-systems/mach/main/dist/install.sh" | sh
+          curl -fsSL --retry 5 "https://raw.githubusercontent.com/briar-systems/mach/main/dist/install.sh" | sh
           echo "$MACH_INSTALL_DIR" >> "$GITHUB_PATH"
       - run: mach dep pull . && mach build . -p release
       - uses: actions/download-artifact@v8
